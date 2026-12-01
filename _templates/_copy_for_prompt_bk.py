@@ -248,12 +248,7 @@ COMPRESSION_MODEL = "gpt-4o"
 TOKEN_BUDGET = 8000
 
 DEFAULT_QUERY_MESSAGE = r"""
-Summarize JobAnalytics model fields for entity extraction and write a simple demo in extract_job_analytics that showcases complete extracted JobAnalytics fields using extract_entities_from_text.
-Use rich logging and save under config and results under OUTPUT_DIR
 
-OUTPUT_DIR = Path(__file__).parent / "generated" / Path(__file__).stem
-shutil.rmtree(OUTPUT_DIR, ignore_errors=True)
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 """.strip()
 
 DEFAULT_INSTRUCTIONS_MESSAGE = """

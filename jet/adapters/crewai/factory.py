@@ -18,7 +18,11 @@ from jet.adapters.crewai.llm import LLM
 from jet.adapters.llama_cpp import config
 
 
-def create_llm(model: str = config.LLM_MODEL) -> LLM:
+def create_llm(
+    model: str = config.LLM_MODEL,
+    temperature: float = 0.3,
+    max_tokens: int = 4096,
+) -> LLM:
     """Create LLM instance pointing to local llama.cpp server"""
     llm_url = (
         config.LLM_BASE_URL or f"{config.LLM_BASE_HOST}/v1"
@@ -34,8 +38,8 @@ def create_llm(model: str = config.LLM_MODEL) -> LLM:
     llm = LLM(
         model=model,
         base_url=llm_url,
-        temperature=0.3,
-        max_tokens=4096,
+        temperature=temperature,
+        max_tokens=max_tokens,
     )
 
     print(f"✓ LLM configured: {model} at {llm_url}")
