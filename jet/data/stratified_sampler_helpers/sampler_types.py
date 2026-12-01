@@ -1,4 +1,4 @@
-from typing import List, Optional, TypedDict, Tuple, Union
+from typing import List, Optional, TypedDict, Union
 
 # Define primitive types for category_values
 PrimitiveType = Union[str, int, float, bool]

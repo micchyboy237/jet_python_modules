@@ -1,15 +1,14 @@
 from typing import List, Optional
 
-from jet.features.nlp_utils import get_word_counts_lemmatized
-from .stratified_sampler import StratifiedSampler, ProcessedDataString
+from .stratified_sampler import StratifiedSampler
 
 
 def sample_diverse_texts(
     texts: List[str],
     num_samples: Optional[int] = None,
-    n: int = 2,
+    n: int = 1,
     top_n: Optional[int] = None,
-    category_values: Optional[List[List[str]]] = None
+    category_values: Optional[List[List[str]]] = None,
 ) -> List[str]:
     """Sample diverse texts using StratifiedSampler.
 
