@@ -3,6 +3,7 @@
 import os
 
 DEFAULT_LLM_MODEL = "qwen3.5-uncensored:2b"
+DEFAULT_LLM_MODEL_LG = "qwen3.5-uncensored:4b"
 DEFAULT_EMBED_MODEL = "nomic-embed:2-moe"
 DEFAULT_EMBED_LG_MODEL = "nomic-embed:1.5"
 
@@ -14,6 +15,7 @@ LLM_BASE_URL = os.getenv("LLAMA_CPP_LLM_URL")
 
 # e.g. "qwen3.5-uncensored:2b"
 LLM_MODEL = os.getenv("LLAMA_CPP_LLM_MODEL", DEFAULT_LLM_MODEL)
+LLM_MODEL_LG = os.getenv("LLAMA_CPP_LLM_MODEL_LG", DEFAULT_LLM_MODEL_LG)
 
 
 # e.g. "nomic-embed:2-moe"

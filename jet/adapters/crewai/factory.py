@@ -14,7 +14,7 @@ for path in crewai_paths:
     else:
         print(f"⚠️  Warning: Local CrewAI path not found: {path}")
 
-from crewai import LLM
+from jet.adapters.crewai.llm import LLM
 from jet.adapters.llama_cpp import config
 
 
@@ -33,9 +33,7 @@ def create_llm(model: str = config.LLM_MODEL) -> LLM:
 
     llm = LLM(
         model=model,
-        custom_openai=True,  # Key parameter for non-OpenAI endpoints
         base_url=llm_url,
-        api_key="not-needed",  # llama.cpp doesn't require auth
         temperature=0.3,
         max_tokens=4096,
     )

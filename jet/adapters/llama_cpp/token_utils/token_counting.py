@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Any, Dict, List, Literal, TypedDict, Union, overload
 
 from jet.adapters.llama_cpp.config import LLM_MODEL
@@ -9,6 +10,57 @@ from .tokenizer_management import get_tokenizer
 class InputTokensResponse(TypedDict):
     input_tokens: int
     object: str
+
+
+def _template_token_count(
+    tokenizer,
+    messages: List[Dict[str, Any]],
+    tools: List[Dict[str, Any]] | None = None,
+) -> int:
+    """Token count of messages rendered through the chat template."""
+    res = tokenizer.apply_chat_template(
+        messages,
+        tools=tools,
+        tokenize=True,
+        add_generation_prompt=False,
+        return_dict=False,  # ask for a plain list of ids
+    )
+
+    # Safety net: some versions still return BatchEncoding / dict
+    if isinstance(res, Mapping) or hasattr(res, "input_ids"):
+        res = res["input_ids"]
+
+    # Safety net: batched output [[...]]
+    if res and isinstance(res[0], list):
+        res = res[0]
+
+    logger.debug(f"[token_count] template tokens={len(res)} for {len(messages)} msg(s)")
+    return len(res)
+
+
+def _count_single_message(
+    tokenizer,
+    msg: Dict[str, Any],
+    tools: List[Dict[str, Any]] | None = None,
+    add_special: bool = False,
+) -> int:
+    """Template count for one message, with a logged fallback to raw text."""
+    try:
+        return _template_token_count(tokenizer, [msg], tools)
+    except Exception as e:
+        role = msg.get("role")
+        logger.warning(
+            f"[token_count] template failed for role={role}: {e}. "
+            "Falling back to content-only count."
+        )
+        count = len(
+            tokenizer.encode(
+                msg.get("content", "") or "",
+                add_special_tokens=add_special,
+            )
+        )
+        logger.debug(f"[token_count] fallback tokens={count} for role={role}")
+        return count
 
 
 @overload
@@ -46,7 +98,7 @@ def count_tokens(
     model: str | None = None,
     tools: List[Dict[str, Any]] | None = None,
     use_server: bool = False,
-    prevent_total: Literal[False] = False,
+    prevent_total: bool = False,
     auto_fallback: bool = True,
     **kwargs,
 ) -> Union[int, List[int]]:
@@ -56,6 +108,7 @@ def count_tokens(
     """
     if model is None:
         model = LLM_MODEL
+
     if use_server:
         from .server_health import is_server_available
 
@@ -68,109 +121,63 @@ def count_tokens(
         else:
             logger.warning(f"Server not available at {base_url}, falling back to local")
             if not auto_fallback:
-                raise ConnectionError(
-                    f"Server not available and auto_fallback disabled"
-                )
+                raise ConnectionError("Server not available and auto_fallback disabled")
+
     tokenizer = get_tokenizer(model)
+
+    # --- Plain string ---
     if isinstance(content, str):
         return len(tokenizer.encode(content, add_special_tokens=add_special))
+
+    # --- List inputs ---
     if isinstance(content, list):
         if not content:
             return [] if prevent_total else 0
-        if content and all(
+
+        # List of chat messages
+        if all(
             isinstance(item, dict) and "role" in item and "content" in item
             for item in content
         ):
-            # Handle list of message dicts
             if prevent_total:
-                # Return individual counts for each message
-                token_counts = []
-                for msg in content:
-                    try:
-                        # Apply chat template to single message wrapped in a list
-                        single_msg_template = tokenizer.apply_chat_template(
-                            [msg],
-                            tools=tools,
-                            tokenize=True,
-                            add_generation_prompt=False,
-                        )
-                        # Check if result is a dict with input_ids or just a list
-                        if isinstance(single_msg_template, dict):
-                            token_counts.append(len(single_msg_template["input_ids"]))
-                        else:
-                            token_counts.append(len(single_msg_template))
-                    except Exception as e:
-                        logger.warning(
-                            f"Chat template failed for message, falling back to content only: {e}"
-                        )
-                        token_counts.append(
-                            len(
-                                tokenizer.encode(
-                                    msg.get("content", ""),
-                                    add_special_tokens=add_special,
-                                )
-                            )
-                        )
-                return token_counts
-            else:
-                # Return total count for all messages
-                try:
-                    token_res = tokenizer.apply_chat_template(
-                        content,
-                        tools=tools,
-                        tokenize=True,
-                        add_generation_prompt=False,
-                    )
-                    # Check if result is a dict with input_ids or just a list
-                    if isinstance(token_res, dict):
-                        return len(token_res["input_ids"])
-                    else:
-                        return len(token_res)
-                except Exception as e:
-                    logger.warning(
-                        f"Chat template failed, falling back to concatenation: {e}"
-                    )
-                    combined = " ".join(msg.get("content", "") for msg in content)
-                    return len(
-                        tokenizer.encode(combined, add_special_tokens=add_special)
-                    )
-        elif content and all(isinstance(item, str) for item in content):
+                counts = [
+                    _count_single_message(tokenizer, msg, tools, add_special)
+                    for msg in content
+                ]
+                logger.debug(f"[token_count] per-message counts={counts}")
+                return counts
+
+            try:
+                return _template_token_count(tokenizer, content, tools)
+            except Exception as e:
+                logger.warning(
+                    f"Chat template failed, falling back to concatenation: {e}"
+                )
+                combined = " ".join(msg.get("content", "") or "" for msg in content)
+                return len(tokenizer.encode(combined, add_special_tokens=add_special))
+
+        # List of strings
+        if all(isinstance(item, str) for item in content):
             token_counts = [
                 len(tokenizer.encode(text, add_special_tokens=add_special))
                 for text in content
             ]
             return token_counts if prevent_total else sum(token_counts)
-        else:
-            return len(content)
+
+        # Anything else (e.g. list of token ids)
+        return len(content)
+
+    # --- Single chat message ---
     if isinstance(content, dict):
         if "role" in content and "content" in content:
-            try:
-                token_res = tokenizer.apply_chat_template(
-                    [content],
-                    tools=tools,
-                    tokenize=True,
-                    add_generation_prompt=False,
-                )
-                if isinstance(token_res, dict):
-                    return len(token_res["input_ids"])
-                else:
-                    return len(token_res)
-            except Exception as e:
-                # logger.warning(
-                #     f"Chat template failed for single message, falling back to content only: {e}"
-                # )
-                return len(
-                    tokenizer.encode(
-                        content.get("content", ""),
-                        add_special_tokens=add_special,
-                    )
-                )
-        else:
-            logger.warning(
-                f"Unsupported content type: {type(content)}. Dict keys: {list(content.keys())}"
-            )
-    else:
-        logger.warning(f"Unsupported content type: {type(content)}")
+            return _count_single_message(tokenizer, content, tools, add_special)
+
+        logger.warning(
+            f"Unsupported content type: {type(content)}. Dict keys: {list(content.keys())}"
+        )
+        return 0
+
+    logger.warning(f"Unsupported content type: {type(content)}")
     return 0
 
 
@@ -187,20 +194,16 @@ def count_chat_tokens(
     """
     if model is None:
         model = LLM_MODEL
+
     if use_server:
         from .server_interaction import count_chat_tokens as server_count_chat_tokens
 
         return server_count_chat_tokens(messages, model, base_url, tools, **kwargs)
+
     tokenizer = get_tokenizer(model)
     try:
-        token_ids = tokenizer.apply_chat_template(
-            messages,
-            tools=tools,
-            tokenize=True,
-            add_generation_prompt=False,
-        )
         return InputTokensResponse(
-            input_tokens=len(token_ids),
+            input_tokens=_template_token_count(tokenizer, messages, tools),
             object="input_tokens",
         )
     except Exception as e:

@@ -217,19 +217,23 @@ def run_chat_stream(
 
         # Log token counts for messages before .create call
         try:
-            total_msg_tokens = 0
             console.print(
                 f"[dim]🔢 Counting tokens for {len(current_messages)} messages...[/dim]"
             )
+            prev_total = 0
             for i, msg in enumerate(current_messages):
-                # count_tokens handles both string content and list[dict] messages
-                msg_tokens = count_tokens(msg)
+                # Count the conversation up to this message, then subtract the previous total
+                running_total = count_tokens(current_messages[: i + 1])
+                msg_tokens = running_total - prev_total
+                prev_total = running_total
                 role = msg.get("role", "unknown")
                 console.print(
                     f"   [dim]Message {i + 1} ({role}): {msg_tokens} tokens[/dim]"
                 )
-                total_msg_tokens += msg_tokens
-            console.print(f"   [bold]Total Message Tokens: {total_msg_tokens}[/bold]")
+                logger.debug(
+                    f"[token_count] msg={i + 1} role={role} delta={msg_tokens} running={running_total}"
+                )
+            console.print(f"   [bold]Total Message Tokens: {prev_total}[/bold]")
         except Exception as e:
             console.print(f"[yellow]⚠️ Could not count message tokens: {e}[/yellow]")
 
@@ -404,19 +408,23 @@ async def run_chat_stream_async(
 
         # Log token counts for messages before .create call
         try:
-            total_msg_tokens = 0
             console.print(
                 f"[dim]🔢 Counting tokens for {len(current_messages)} messages...[/dim]"
             )
+            prev_total = 0
             for i, msg in enumerate(current_messages):
-                # count_tokens handles both string content and list[dict] messages
-                msg_tokens = count_tokens(msg)
+                # Count the conversation up to this message, then subtract the previous total
+                running_total = count_tokens(current_messages[: i + 1])
+                msg_tokens = running_total - prev_total
+                prev_total = running_total
                 role = msg.get("role", "unknown")
                 console.print(
                     f"   [dim]Message {i + 1} ({role}): {msg_tokens} tokens[/dim]"
                 )
-                total_msg_tokens += msg_tokens
-            console.print(f"   [bold]Total Message Tokens: {total_msg_tokens}[/bold]")
+                logger.debug(
+                    f"[token_count] msg={i + 1} role={role} delta={msg_tokens} running={running_total}"
+                )
+            console.print(f"   [bold]Total Message Tokens: {prev_total}[/bold]")
         except Exception as e:
             console.print(f"[yellow]⚠️ Could not count message tokens: {e}[/yellow]")
 
