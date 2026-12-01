@@ -105,7 +105,7 @@ def cluster_topics(
         preprocessed_corpus,
         min_words=1,
         max_words=3,
-        min_doc_count=2,
+        min_doc_count=10,
     )
 
     sorted_records = [records_initial[r["index"]] for r in results]
