@@ -101,7 +101,7 @@ class StratifiedSampler:
         return top_n
 
     @time_it
-    def filter_strings(self, n: int = 2, top_n: Optional[int] = None) -> List[str]:
+    def filter_strings(self, n: int = 1, top_n: Optional[int] = None) -> List[str]:
         sentences = (
             self.data
             if isinstance(self.data[0], str)
