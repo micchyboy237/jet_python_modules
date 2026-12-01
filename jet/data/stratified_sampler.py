@@ -27,6 +27,23 @@ class StratifiedSampler:
     ):
         if not data:
             raise ValueError("Input data cannot be empty")
+
+        if num_samples is not None:
+            if isinstance(num_samples, float):
+                if not (0.0 < num_samples < 1.0):
+                    raise ValueError(
+                        f"num_samples as float must be between 0.0 and 1.0 (exclusive), got {num_samples}"
+                    )
+            elif isinstance(num_samples, int):
+                if num_samples <= 0:
+                    raise ValueError(
+                        f"num_samples as int must be positive, got {num_samples}"
+                    )
+            else:
+                raise ValueError(
+                    f"num_samples must be float or int, got {type(num_samples).__name__}"
+                )
+
         if isinstance(data[0], dict):
             if all(key in data[0] for key in ["source", "category_values"]):
                 str_data = [item["source"] for item in data]
@@ -118,7 +135,7 @@ class StratifiedSampler:
         return filtered_data[: self.num_samples]
 
     @time_it
-    def get_samples(self) -> Union[List[str], List[StratifiedData]]:
+    def get_representative_samples(self) -> Union[List[str], List[StratifiedData]]:
         if isinstance(self.data[0], str):
             filtered_sentences = self.filter_strings()
             return filtered_sentences

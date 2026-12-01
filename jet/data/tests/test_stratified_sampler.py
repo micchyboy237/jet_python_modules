@@ -67,7 +67,7 @@ class TestStratifiedSampler:
         expected = ["Global markets rise", "Global markets stabilize"]
         assert result == expected, f"Expected {expected}, but got {result}"
 
-    def test_get_samples(self):
+    def test_get_representative_samples(self):
         data = [
             ProcessedData(
                 source="Global markets rise",
@@ -96,7 +96,7 @@ class TestStratifiedSampler:
         ]
         sampler = StratifiedSampler(data, num_samples=2)
         with patch("tqdm.tqdm", lambda x, **kwargs: x):
-            result = sampler.get_samples()
+            result = sampler.get_representative_samples()
         expected_sources = [
             "Global markets rise",
             "Tech stocks soar",
@@ -248,7 +248,7 @@ class TestStratifiedSampler:
 
 
 class TestStratifiedSamplerBalance:
-    def test_get_samples_balance(self):
+    def test_get_representative_samples_balance(self):
         data = [
             ProcessedData(
                 source="Global markets rise",
@@ -289,7 +289,7 @@ class TestStratifiedSamplerBalance:
         ]
         sampler = StratifiedSampler(data, num_samples=4)
         with patch("tqdm.tqdm", lambda x, **kwargs: x):
-            result = sampler.get_samples()
+            result = sampler.get_representative_samples()
         expected_len = 4
         assert len(result) == expected_len, (
             f"Expected length {expected_len}, but got {len(result)}"
