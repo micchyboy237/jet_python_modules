@@ -204,6 +204,7 @@ def resolve_audio_paths_by_groups(
 def get_input_channels() -> int:
     device_info = sd.query_devices(sd.default.device[0], "input")
     channels = device_info["max_input_channels"]
+    logger.debug(f"Using device: {device_info['name']}")
     logger.debug(f"Detected {channels} input channels")
     return channels
 
