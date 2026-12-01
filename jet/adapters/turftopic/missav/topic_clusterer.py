@@ -16,6 +16,15 @@ from topicwizard.figures.topics import topic_barcharts, topic_map
 from turftopic import KeyNMF
 from turftopic.vectorizers.spacy import NounPhraseCountVectorizer
 
+from .config import (
+    LLM_CONTEXT,
+    LLM_DESCRIPTION_PROMPT,
+    LLM_MODEL_NAME,
+    LLM_NAMER_PROMPT,
+    LLM_SUMMARY_PROMPT,
+    LLM_SYSTEM_PROMPT,
+    LLM_USE_SUMMARIES,
+)
 from .services import get_missav_video_records_by_code
 from .types import (
     ClusterTopicsResult,
@@ -125,7 +134,7 @@ def cluster_topics(
     vectorizer = NounPhraseCountVectorizer("en_core_web_sm", min_df=1)
 
     console.print("Initializing LlamaCppEncoder...")
-    encoder = LlamaCppEncoder(model=EMBED_MODEL, batch_size=64)
+    encoder = LlamaCppEncoder(model=EMBED_MODEL, batch_size=128)
 
     console.print(f"Fitting KeyNMF model with {n_topics} topics...")
     model = KeyNMF(
@@ -138,7 +147,15 @@ def cluster_topics(
     if not no_llm:
         console.print("🤖 Generating topic names with LLM...")
         try:
-            namer = LlamaCppAnalyzer()
+            namer = LlamaCppAnalyzer(
+                model_name=LLM_MODEL_NAME,
+                context=LLM_CONTEXT,
+                use_summaries=LLM_USE_SUMMARIES,
+                system_prompt=LLM_SYSTEM_PROMPT,
+                summary_prompt=LLM_SUMMARY_PROMPT,
+                namer_prompt=LLM_NAMER_PROMPT,
+                description_prompt=LLM_DESCRIPTION_PROMPT,
+            )
             model.rename_topics(namer, use_documents=True)
             console.print("[green]✓ Topics renamed successfully.[/green]")
         except Exception as e:
