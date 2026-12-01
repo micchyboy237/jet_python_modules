@@ -34,7 +34,7 @@ def _template_token_count(
     if res and isinstance(res[0], list):
         res = res[0]
 
-    logger.debug(f"[token_count] template tokens={len(res)} for {len(messages)} msg(s)")
+    # logger.debug(f"[token_count] template tokens={len(res)} for {len(messages)} msg(s)")
     return len(res)
 
 
@@ -144,15 +144,15 @@ def count_tokens(
                     _count_single_message(tokenizer, msg, tools, add_special)
                     for msg in content
                 ]
-                logger.debug(f"[token_count] per-message counts={counts}")
+                # logger.debug(f"[token_count] per-message counts={counts}")
                 return counts
 
             try:
                 return _template_token_count(tokenizer, content, tools)
             except Exception as e:
-                logger.warning(
-                    f"Chat template failed, falling back to concatenation: {e}"
-                )
+                # logger.warning(
+                #     f"Chat template failed, falling back to concatenation: {e}"
+                # )
                 combined = " ".join(msg.get("content", "") or "" for msg in content)
                 return len(tokenizer.encode(combined, add_special_tokens=add_special))
 

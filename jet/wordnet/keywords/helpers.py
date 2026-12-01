@@ -1,25 +1,25 @@
 import os
 import re
+import uuid
+from typing import List, Optional, Tuple, TypedDict, Union
+
+import nltk
 import sklearn
 import spacy
-import uuid
-import nltk
-from tqdm import tqdm
-from jet.wordnet.n_grams import count_ngrams
-# from jet.wordnet.pos_tagger import POSTagger
-from jet.wordnet.pos_tagger_light import POSTagger
+from jet.adapters.keybert import KeyBERT
+from jet.logger import logger
+from jet.models.embeddings.base import generate_embeddings
+from jet.models.model_types import EmbedModelType
 from jet.scrapers.utils import clean_newlines, clean_punctuations, clean_spaces
 from jet.search.formatters import clean_string
+from jet.wordnet.n_grams import count_ngrams
 
-from nltk.corpus import stopwords
-from typing import List, Optional, Tuple, Union, TypedDict
-
+# from jet.wordnet.pos_tagger import POSTagger
+from jet.wordnet.pos_tagger_light import POSTagger
 from jet.wordnet.words import get_words
-from jet.adapters.keybert import KeyBERT
+from nltk.corpus import stopwords
 from sklearn.feature_extraction.text import CountVectorizer
-from jet.models.model_types import EmbedModelType
-from jet.models.embeddings.base import generate_embeddings
-from jet.logger import logger
+from tqdm import tqdm
 
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
 DEFAULT_EMBED_MODEL: EmbedModelType = "all-MiniLM-L6-v2"
@@ -33,6 +33,7 @@ class Keyword(TypedDict):
         text: The keyword or phrase.
         score: The similarity score of the keyword.
     """
+
     text: str
     score: float
 
@@ -50,6 +51,7 @@ class SimilarityResult(TypedDict):
         tokens: Number of tokens from text.
         keywords: List of top n keywords with their scores.
     """
+
     id: str
     rank: int
     doc_index: int
@@ -69,49 +71,49 @@ def _count_tokens(text: str, nlp=None) -> int:
 
 def replace_underscores_dashes(text: str) -> str:
     # e.g. "AI-powered" -> "AI powered", "max_depth" -> "max depth", but "AI - powered" stays unchanged
-    return re.sub(r'(?<!\s)[_-](?!\s)', ' ', text)
+    return re.sub(r"(?<!\s)[_-](?!\s)", " ", text)
 
-def preprocess_texts(texts: str | list[str]) -> list[str]:
+
+def preprocess_texts(
+    texts: str | list[str],
+    includes_pos: list[str] = ["PROPN", "NOUN", "VERB", "ADJ", "ADV"],
+) -> list[str]:
     # Download stopwords if not already downloaded
     try:
-        nltk.data.find('corpora/stopwords')
+        nltk.data.find("corpora/stopwords")
     except LookupError:
-        nltk.download('stopwords')
+        nltk.download("stopwords")
 
     if isinstance(texts, str):
         texts = [texts]
 
     # Lowercase
     preprocessed_texts = [text.lower() for text in texts]
-    stop_words = set(stopwords.words('english'))
+    stop_words = set(stopwords.words("english"))
 
     tagger = POSTagger()
 
     for idx, text in enumerate(tqdm(preprocessed_texts, desc="Preprocessing texts")):
         # e.g. "AI-powered" -> "AI powered", "max_depth" -> "max depth"
         text = replace_underscores_dashes(text)
-        
-        # Filter words by tags not in includes_pos
-        includes_pos = ["PROPN", "NOUN", "VERB", "ADJ", "ADV"]
 
         text = clean_newlines(text, max_newlines=1)
         text = clean_punctuations(text)
         text = clean_spaces(text)
         text = clean_string(text)
-        
 
         preprocessed_lines = []
         for line in text.splitlines():
+            # Filter words by tags not in includes_pos
             pos_results = tagger.filter_pos(line, includes_pos)
-            filtered_text = [pos_result['word'] for pos_result in pos_results]
+            filtered_text = [pos_result["word"] for pos_result in pos_results]
             text = " ".join(filtered_text).lower()
 
             # Remove stopwords
             words = get_words(line)
-            filtered_words = [
-                word for word in words if word.lower() not in stop_words]
-            preprocessed_lines.append(' '.join(filtered_words))
-        text = '\n'.join(preprocessed_lines)
+            filtered_words = [word for word in words if word.lower() not in stop_words]
+            preprocessed_lines.append(" ".join(filtered_words))
+        text = "\n".join(preprocessed_lines)
 
         preprocessed_texts[idx] = text
 
@@ -124,18 +126,19 @@ def setup_keybert(model_name: EmbedModelType = DEFAULT_EMBED_MODEL) -> KeyBERT:
     return KeyBERT(model=model_name)
 
 
-def extract_query_candidates(query: Union[str, List[str]], ngram_range: Tuple[int, int] = (1, 2)) -> List[str]:
+def extract_query_candidates(
+    query: Union[str, List[str]], ngram_range: Tuple[int, int] = (1, 2)
+) -> List[str]:
     """Extract candidate keywords from a query using spaCy NLP, including years."""
     if isinstance(query, str):
         query = [query]
     texts = preprocess_texts(query)
     min_words, max_words = ngram_range
-    all_ngrams = count_ngrams([text.lower()
-                               for text in texts], min_words=min_words, max_words=max_words)
-    # Sort candidates by ngram count in descending order, then alphabetically
-    sorted_candidates = sorted(
-        all_ngrams.items(), key=lambda x: (-x[1], x[0])
+    all_ngrams = count_ngrams(
+        [text.lower() for text in texts], min_words=min_words, max_words=max_words
     )
+    # Sort candidates by ngram count in descending order, then alphabetically
+    sorted_candidates = sorted(all_ngrams.items(), key=lambda x: (-x[1], x[0]))
     candidates = [ngram for ngram, count in sorted_candidates]
     return candidates
 
@@ -165,20 +168,25 @@ def extract_keyword_candidates(
     preprocessed_texts = preprocess_texts(texts)
     logger.debug(f"Preprocessed texts: {preprocessed_texts}")
     logger.debug(
-        f"Parameters: ngram_range={ngram_range}, stop_words={stop_words}, min_df={min_df}, top_n={top_n}")
-    effective_min_df = 1 if len(preprocessed_texts) == 1 else min(min_df, len(preprocessed_texts))
+        f"Parameters: ngram_range={ngram_range}, stop_words={stop_words}, min_df={min_df}, top_n={top_n}"
+    )
+    effective_min_df = (
+        1 if len(preprocessed_texts) == 1 else min(min_df, len(preprocessed_texts))
+    )
     logger.debug(f"Effective min_df: {effective_min_df}")
-    stop_words_list = stopwords.words(
-        'english') if stop_words == "english" else stop_words
+    stop_words_list = (
+        stopwords.words("english") if stop_words == "english" else stop_words
+    )
     logger.debug(f"Stop words: {stop_words_list[:10]}...")
     extended_stop_words = set(stop_words_list).union(
-        {'is', 'are', 'key', 'performance', 'improve'})
+        {"is", "are", "key", "performance", "improve"}
+    )
     logger.debug(f"Extended stop words: {list(extended_stop_words)[:10]}...")
     vectorizer = CountVectorizer(
         ngram_range=ngram_range,
         stop_words=list(stop_words_list),
         min_df=effective_min_df,
-        token_pattern=r'(?u)\b\w+\b'
+        token_pattern=r"(?u)\b\w+\b",
     )
     try:
         X = vectorizer.fit_transform(preprocessed_texts)
@@ -187,29 +195,31 @@ def extract_keyword_candidates(
         logger.debug(f"Vocabulary: {list(vocab)}")
         freqs = X.sum(axis=0).A1
         logger.debug(f"Frequencies: {freqs.tolist()}")
-        term_freqs = [(vocab[i], freqs[i], len(get_words(vocab[i])))
-                      for i in range(len(vocab))]
+        term_freqs = [
+            (vocab[i], freqs[i], len(get_words(vocab[i]))) for i in range(len(vocab))
+        ]
         logger.debug(f"Term-Frequency pairs: {term_freqs}")
         valid_term_freqs = []
-        unigram_freqs = {term: freq for term, freq,
-                         ngram_len in term_freqs if ngram_len == 1}
+        unigram_freqs = {
+            term: freq for term, freq, ngram_len in term_freqs if ngram_len == 1
+        }
         logger.debug(f"Unigram frequencies: {unigram_freqs}")
         for term, freq, ngram_len in term_freqs:
             words = get_words(term)
             if ngram_len > 1:
-                is_significant = all(word not in extended_stop_words and
-                                     word in unigram_freqs and
-                                     unigram_freqs[word] >= effective_min_df
-                                     for word in words)
+                is_significant = all(
+                    word not in extended_stop_words
+                    and word in unigram_freqs
+                    and unigram_freqs[word] >= effective_min_df
+                    for word in words
+                )
                 if not is_significant:
                     logger.debug(f"Filtered out insignificant bigram: {term}")
                     continue
             score = freq * (3.0 if ngram_len == 2 else 1.0)
             valid_term_freqs.append((term, score, ngram_len))
-            logger.debug(
-                f"Scored term: {term}, score: {score}, ngram_len: {ngram_len}")
-        logger.debug(
-            f"Valid term-frequency pairs before sorting: {valid_term_freqs}")
+            logger.debug(f"Scored term: {term}, score: {score}, ngram_len: {ngram_len}")
+        logger.debug(f"Valid term-frequency pairs before sorting: {valid_term_freqs}")
         valid_term_freqs.sort(key=lambda x: (-x[1], -x[2], x[0]))
         logger.debug(f"Sorted term-frequency pairs: {valid_term_freqs}")
         final_candidates = [term for term, _, _ in valid_term_freqs]
@@ -232,10 +242,9 @@ def extract_single_doc_keywords(
     use_mmr: bool = False,
     diversity: float = 0.5,
     keyphrase_ngram_range: Tuple[int, int] = (1, 2),
-    stop_words: str = "english"
+    stop_words: str = "english",
 ) -> List[SimilarityResult]:
-    logger.info(
-        f"Extracting keywords from single document (length: {len(text)} chars)")
+    logger.info(f"Extracting keywords from single document (length: {len(text)} chars)")
     nlp = spacy.load("en_core_web_sm")
     # Preprocess the input text
     preprocessed_text = preprocess_texts(text)[0]
@@ -251,15 +260,17 @@ def extract_single_doc_keywords(
     logger.debug(f"Extracted keywords: {keywords}")
     max_score = max((score for _, score in keywords), default=0.0)
     doc_id = id if id is not None else str(uuid.uuid4())
-    return [{
-        "id": doc_id,
-        "rank": 1,
-        "doc_index": 0,
-        "score": max_score,
-        "text": preprocessed_text,
-        "tokens": _count_tokens(preprocessed_text, nlp),
-        "keywords": [{"text": kw, "score": score} for kw, score in keywords]
-    }]
+    return [
+        {
+            "id": doc_id,
+            "rank": 1,
+            "doc_index": 0,
+            "score": max_score,
+            "text": preprocessed_text,
+            "tokens": _count_tokens(preprocessed_text, nlp),
+            "keywords": [{"text": kw, "score": score} for kw, score in keywords],
+        }
+    ]
 
 
 def extract_multi_doc_keywords(
@@ -271,7 +282,7 @@ def extract_multi_doc_keywords(
     use_mmr: bool = False,
     diversity: float = 0.5,
     keyphrase_ngram_range: Tuple[int, int] = (1, 2),
-    stop_words: str = "english"
+    stop_words: str = "english",
 ) -> List[SimilarityResult]:
     logger.info(f"Extracting keywords from {len(texts)} documents")
     nlp = spacy.load("en_core_web_sm")
@@ -287,24 +298,32 @@ def extract_multi_doc_keywords(
         stop_words=stop_words,
     )
     logger.debug(f"Extracted keywords for {len(keywords)} documents")
-    doc_ids = ids if ids and len(ids) == len(texts) else [
-        str(uuid.uuid4()) for _ in texts]
+    doc_ids = (
+        ids if ids and len(ids) == len(texts) else [str(uuid.uuid4()) for _ in texts]
+    )
     result = []
     for i, (text, doc_keywords) in enumerate(zip(preprocessed_texts, keywords)):
-        max_score = max((score for _, score in doc_keywords),
-                        default=0.0) if doc_keywords else 0.0
-        result.append({
-            "id": doc_ids[i],
-            "rank": 0,
-            "doc_index": i,
-            "score": max_score,
-            "text": text,
-            "tokens": _count_tokens(text, nlp),
-            "keywords": [{"text": kw, "score": score} for kw, score in doc_keywords]
-        })
-    sorted_results = sorted(result, key=lambda x: x['score'], reverse=True)
+        max_score = (
+            max((score for _, score in doc_keywords), default=0.0)
+            if doc_keywords
+            else 0.0
+        )
+        result.append(
+            {
+                "id": doc_ids[i],
+                "rank": 0,
+                "doc_index": i,
+                "score": max_score,
+                "text": text,
+                "tokens": _count_tokens(text, nlp),
+                "keywords": [
+                    {"text": kw, "score": score} for kw, score in doc_keywords
+                ],
+            }
+        )
+    sorted_results = sorted(result, key=lambda x: x["score"], reverse=True)
     for rank, res in enumerate(sorted_results, 1):
-        res['rank'] = rank
+        res["rank"] = rank
     return sorted_results
 
 
@@ -316,10 +335,11 @@ def extract_keywords_with_candidates(
     seed_keywords: Union[List[str], List[List[str]]] = None,
     top_n: int = 5,
     keyphrase_ngram_range: Tuple[int, int] = (1, 2),
-    stop_words: str = "english"
+    stop_words: str = "english",
 ) -> List[SimilarityResult]:
     logger.info(
-        f"Extracting keywords with {len(candidates)} candidates for {len(texts)} documents")
+        f"Extracting keywords with {len(candidates)} candidates for {len(texts)} documents"
+    )
     nlp = spacy.load("en_core_web_sm")
     # Preprocess all input texts
     preprocessed_texts = preprocess_texts(texts)
@@ -337,24 +357,32 @@ def extract_keywords_with_candidates(
         logger.error(f"Error extracting keywords with candidates: {e}")
         keywords = model.extract_keywords(docs=preprocessed_texts, top_n=top_n)
         logger.debug(f"Fallback extracted keywords: {keywords}")
-    doc_ids = ids if ids and len(ids) == len(texts) else [
-        str(uuid.uuid4()) for _ in texts]
+    doc_ids = (
+        ids if ids and len(ids) == len(texts) else [str(uuid.uuid4()) for _ in texts]
+    )
     result = []
     for i, (text, doc_keywords) in enumerate(zip(preprocessed_texts, keywords)):
-        max_score = max((score for _, score in doc_keywords),
-                        default=0.0) if doc_keywords else 0.0
-        result.append({
-            "id": doc_ids[i],
-            "rank": 0,
-            "doc_index": i,
-            "score": max_score,
-            "text": text,
-            "tokens": _count_tokens(text, nlp),
-            "keywords": [{"text": kw, "score": score} for kw, score in doc_keywords]
-        })
-    sorted_results = sorted(result, key=lambda x: x['score'], reverse=True)
+        max_score = (
+            max((score for _, score in doc_keywords), default=0.0)
+            if doc_keywords
+            else 0.0
+        )
+        result.append(
+            {
+                "id": doc_ids[i],
+                "rank": 0,
+                "doc_index": i,
+                "score": max_score,
+                "text": text,
+                "tokens": _count_tokens(text, nlp),
+                "keywords": [
+                    {"text": kw, "score": score} for kw, score in doc_keywords
+                ],
+            }
+        )
+    sorted_results = sorted(result, key=lambda x: x["score"], reverse=True)
     for rank, res in enumerate(sorted_results, 1):
-        res['rank'] = rank
+        res["rank"] = rank
     return sorted_results
 
 
@@ -364,10 +392,11 @@ def extract_keywords_with_custom_vectorizer(
     vectorizer: CountVectorizer,
     ids: Optional[List[str]] = None,
     seed_keywords: Union[List[str], List[List[str]]] = None,
-    top_n: int = 5
+    top_n: int = 5,
 ) -> List[SimilarityResult]:
     logger.info(
-        f"Extracting keywords with custom vectorizer for {len(texts)} document(s)")
+        f"Extracting keywords with custom vectorizer for {len(texts)} document(s)"
+    )
     nlp = spacy.load("en_core_web_sm")
     # Preprocess all input texts
     preprocessed_texts = preprocess_texts(texts)
@@ -375,27 +404,35 @@ def extract_keywords_with_custom_vectorizer(
         docs=preprocessed_texts,
         seed_keywords=seed_keywords,
         vectorizer=vectorizer,
-        top_n=top_n
+        top_n=top_n,
     )
     logger.debug(f"Extracted keywords: {keywords}")
-    doc_ids = ids if ids and len(ids) == len(texts) else [
-        str(uuid.uuid4()) for _ in texts]
+    doc_ids = (
+        ids if ids and len(ids) == len(texts) else [str(uuid.uuid4()) for _ in texts]
+    )
     result = []
     for i, (text, doc_keywords) in enumerate(zip(preprocessed_texts, keywords)):
-        max_score = max((score for _, score in doc_keywords),
-                        default=0.0) if doc_keywords else 0.0
-        result.append({
-            "id": doc_ids[i],
-            "rank": 0,
-            "doc_index": i,
-            "score": max_score,
-            "text": text,
-            "tokens": _count_tokens(text, nlp),
-            "keywords": [{"text": kw, "score": score} for kw, score in doc_keywords]
-        })
-    sorted_results = sorted(result, key=lambda x: x['score'], reverse=True)
+        max_score = (
+            max((score for _, score in doc_keywords), default=0.0)
+            if doc_keywords
+            else 0.0
+        )
+        result.append(
+            {
+                "id": doc_ids[i],
+                "rank": 0,
+                "doc_index": i,
+                "score": max_score,
+                "text": text,
+                "tokens": _count_tokens(text, nlp),
+                "keywords": [
+                    {"text": kw, "score": score} for kw, score in doc_keywords
+                ],
+            }
+        )
+    sorted_results = sorted(result, key=lambda x: x["score"], reverse=True)
     for rank, res in enumerate(sorted_results, 1):
-        res['rank'] = rank
+        res["rank"] = rank
     return sorted_results
 
 
@@ -405,10 +442,11 @@ def extract_keywords_with_embeddings(
     ids: Optional[List[str]] = None,
     seed_keywords: Union[List[str], List[List[str]]] = None,
     top_n: int = 5,
-    keyphrase_ngram_range: Tuple[int, int] = (1, 2)
+    keyphrase_ngram_range: Tuple[int, int] = (1, 2),
 ) -> List[SimilarityResult]:
     logger.info(
-        f"Extracting keywords with precomputed embeddings for {len(texts)} document(s)")
+        f"Extracting keywords with precomputed embeddings for {len(texts)} document(s)"
+    )
     nlp = spacy.load("en_core_web_sm")
     if not texts:
         return []
@@ -416,7 +454,8 @@ def extract_keywords_with_embeddings(
     preprocessed_texts = preprocess_texts(texts)
     model_name = DEFAULT_EMBED_MODEL
     doc_embeddings = generate_embeddings(
-        preprocessed_texts, model=model_name, return_format="numpy")
+        preprocessed_texts, model=model_name, return_format="numpy"
+    )
     vectorizer = CountVectorizer(ngram_range=keyphrase_ngram_range)
     try:
         vocab = vectorizer.fit(preprocessed_texts).get_feature_names_out()
@@ -425,10 +464,12 @@ def extract_keywords_with_embeddings(
         return []
     if len(vocab) == 0:
         logger.warning(
-            f"Empty vocabulary after vectorization for {len(texts)} document(s). Returning empty keywords.")
+            f"Empty vocabulary after vectorization for {len(texts)} document(s). Returning empty keywords."
+        )
         return []
     word_embeddings = generate_embeddings(
-        vocab.tolist(), model=model_name, return_format="numpy")
+        vocab.tolist(), model=model_name, return_format="numpy"
+    )
     try:
         keywords = model.extract_keywords(
             docs=preprocessed_texts,
@@ -436,31 +477,37 @@ def extract_keywords_with_embeddings(
             doc_embeddings=doc_embeddings,
             word_embeddings=word_embeddings,
             vectorizer=vectorizer,
-            top_n=top_n
+            top_n=top_n,
         )
     except Exception as e:
         logger.error(f"Error in extract_keywords with embeddings: {e}")
         keywords = model.extract_keywords(
-            docs=preprocessed_texts,
-            vectorizer=vectorizer,
-            top_n=top_n
+            docs=preprocessed_texts, vectorizer=vectorizer, top_n=top_n
         )
-    doc_ids = ids if ids and len(ids) == len(texts) else [
-        str(uuid.uuid4()) for _ in texts]
+    doc_ids = (
+        ids if ids and len(ids) == len(texts) else [str(uuid.uuid4()) for _ in texts]
+    )
     result = []
     for i, (text, doc_keywords) in enumerate(zip(preprocessed_texts, keywords)):
-        max_score = max((score for _, score in doc_keywords),
-                        default=0.0) if doc_keywords else 0.0
-        result.append({
-            "id": doc_ids[i],
-            "rank": 0,
-            "doc_index": i,
-            "score": max_score,
-            "text": text,
-            "tokens": _count_tokens(text, nlp),
-            "keywords": [{"text": kw, "score": score} for kw, score in doc_keywords]
-        })
-    sorted_results = sorted(result, key=lambda x: x['score'], reverse=True)
+        max_score = (
+            max((score for _, score in doc_keywords), default=0.0)
+            if doc_keywords
+            else 0.0
+        )
+        result.append(
+            {
+                "id": doc_ids[i],
+                "rank": 0,
+                "doc_index": i,
+                "score": max_score,
+                "text": text,
+                "tokens": _count_tokens(text, nlp),
+                "keywords": [
+                    {"text": kw, "score": score} for kw, score in doc_keywords
+                ],
+            }
+        )
+    sorted_results = sorted(result, key=lambda x: x["score"], reverse=True)
     for rank, res in enumerate(sorted_results, 1):
-        res['rank'] = rank
+        res["rank"] = rank
     return sorted_results

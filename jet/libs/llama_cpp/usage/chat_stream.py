@@ -230,9 +230,6 @@ def run_chat_stream(
                 console.print(
                     f"   [dim]Message {i + 1} ({role}): {msg_tokens} tokens[/dim]"
                 )
-                logger.debug(
-                    f"[token_count] msg={i + 1} role={role} delta={msg_tokens} running={running_total}"
-                )
             console.print(f"   [bold]Total Message Tokens: {prev_total}[/bold]")
         except Exception as e:
             console.print(f"[yellow]⚠️ Could not count message tokens: {e}[/yellow]")
@@ -420,9 +417,6 @@ async def run_chat_stream_async(
                 role = msg.get("role", "unknown")
                 console.print(
                     f"   [dim]Message {i + 1} ({role}): {msg_tokens} tokens[/dim]"
-                )
-                logger.debug(
-                    f"[token_count] msg={i + 1} role={role} delta={msg_tokens} running={running_total}"
                 )
             console.print(f"   [bold]Total Message Tokens: {prev_total}[/bold]")
         except Exception as e:

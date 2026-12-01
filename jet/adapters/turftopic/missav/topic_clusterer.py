@@ -42,21 +42,20 @@ def _ref(record: VideoRecord) -> VideoRef:
 def cluster_topics(
     code: str = "juc",
     n_topics: int = 5,
-    n_docs: int = 100,
+    n_docs: Optional[int] = None,
     top_k: int = 10,
     no_llm: bool = False,
     representative_top_k: Optional[int] = None,
 ) -> ClusterTopicsResult:
     """
     Extracts KeyNMF topics from MissAV documents.
-
     Every document keeps its DB identifiers (id, video_id, url) because the
     text and the identifiers live in the same record for the whole pipeline.
 
     Args:
         code: MissAV video code prefix.
         n_topics: Number of topics to extract.
-        n_docs: Number of documents to process.
+        n_docs: Number of documents to process. If None, processes all available documents.
         top_k: Number of top words per topic.
         no_llm: Disable LLM-based topic naming.
         representative_top_k: Number of representative documents per topic.
@@ -66,23 +65,25 @@ def cluster_topics(
     """
     console.print("📄 Loading documents...")
     records = get_missav_video_records_by_code(code=[code])
+
     truncated = truncate_texts(
         [r["text"] for r in records],
         model=EMBED_MODEL,
         max_tokens=128,
         valid_sentences_only=False,
     )
+
     if len(truncated) != len(records):
         raise ValueError(
             f"truncate_texts changed the item count: {len(records)} -> {len(truncated)}"
         )
 
-    # Replace text with the truncated one and drop empty docs (record moves as one unit)
     records_initial: List[VideoRecord] = [
         {**record, "text": text}
         for record, text in zip(records, truncated)
         if text.strip()
     ]
+
     corpus_initial = [r["text"] for r in records_initial]
     console.print(
         f"   Loaded {len(corpus_initial)} documents "
@@ -99,6 +100,7 @@ def cluster_topics(
 
     console.print("Preprocessing and scoring documents...")
     preprocessed_corpus = preprocess_texts(corpus_initial)
+
     results = score_documents_by_ngrams(
         preprocessed_corpus,
         min_words=1,
@@ -106,12 +108,18 @@ def cluster_topics(
         min_doc_count=2,
     )
 
-    # Sort and cut records (not just texts) so ids stay attached
     sorted_records = [records_initial[r["index"]] for r in results]
     sorted_corpus = [r["text"] for r in sorted_records]
-    corpus_records = sorted_records[:n_docs]
+
+    # MODIFIED SLICING LOGIC
+    if n_docs is not None:
+        corpus_records = sorted_records[:n_docs]
+        console.print(f"Processing top {n_docs} documents based on n-gram score.")
+    else:
+        corpus_records = sorted_records
+        console.print(f"Processing ALL {len(corpus_records)} documents (n_docs=None).")
+
     corpus = [r["text"] for r in corpus_records]
-    console.print(f"Processing {len(corpus)} documents.")
 
     console.print("Initializing NounPhraseCountVectorizer...")
     vectorizer = NounPhraseCountVectorizer("en_core_web_sm", min_df=1)
@@ -149,6 +157,7 @@ def cluster_topics(
         chosen = (
             ranked if representative_top_k is None else ranked[:representative_top_k]
         )
+
         rep_docs: List[RepresentativeDocument] = [
             {
                 "index": index,
@@ -158,10 +167,12 @@ def cluster_topics(
             }
             for index in chosen
         ]
+
         console.log(
             f"[dim]Topic {topic_id}: {len(rep_docs)} rep docs, "
             f"first video_ids={[d['video_id'] for d in rep_docs[:3]]}[/dim]"
         )
+
         representative_topics.append(
             {
                 "topic_id": topic_id,
@@ -189,6 +200,7 @@ def cluster_topics(
         )
 
     topic_names = [str(name) for name in model.topic_names]
+
     document_topics: List[DocumentTopicAssignment] = []
     for index, scores in enumerate(document_topic_matrix):
         top_index = int(scores.argmax())
@@ -201,12 +213,13 @@ def cluster_topics(
                 "scores": [float(score) for score in scores],
             }
         )
+
     console.log(f"[dim]Assigned {len(document_topics)} documents to topics[/dim]")
 
     console.print("Preparing topic visualization...")
     topic_data = model.prepare_topic_data(corpus)
-
     rep_counts = [item["count"] for item in representative_topics]
+
     barcharts = topic_barcharts(topic_data)
     for annotation, count in zip(barcharts.layout.annotations, rep_counts):
         annotation.text = f"{annotation.text}<br>({count} representative docs)"
