@@ -14,6 +14,7 @@ from jet.adapters.turftopic.examples.advanced.missav2.utils import (
     save_json,
     save_topic_outputs,
 )
+from rich.text import Text
 
 KEYNMF = "keynmf-"
 
@@ -49,9 +50,11 @@ def main():
     model_keynmf.hierarchy.divide_children(n_subtopics=args.n_subtopics)
     keynmf_hierarchy = str(model_keynmf.hierarchy)
     console.print("[bold cyan]\nAfter Division:[/bold cyan]")
-    console.print(keynmf_hierarchy)
+    console.print(Text.from_ansi(keynmf_hierarchy))
     save_json(
-        {"keynmf_hierarchy": keynmf_hierarchy}, output_dir, "keynmf_hierarchy.json"
+        {"keynmf_hierarchy": Text.from_ansi(keynmf_hierarchy).plain},
+        output_dir,
+        "keynmf_hierarchy.json",
     )
 
     # --- Part 2: Clustering (bottom-up) ---
@@ -70,9 +73,9 @@ def main():
         )  # fmt: skip
         clustering_hierarchy = str(model_cluster.hierarchy)
         console.print("[bold cyan]\nCluster Hierarchy:[/bold cyan]")
-        console.print(clustering_hierarchy)
+        console.print(Text.from_ansi(clustering_hierarchy))
         save_json(
-            {"clustering_hierarchy": clustering_hierarchy},
+            {"clustering_hierarchy": Text.from_ansi(clustering_hierarchy).plain},
             output_dir,
             "clustering_hierarchy.json",
         )

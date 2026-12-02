@@ -14,6 +14,7 @@ from jet.adapters.turftopic.examples.advanced.missav2.utils import (
     save_json,
     save_topic_outputs,
 )
+from rich.text import Text
 
 
 def parse_args():
@@ -56,8 +57,10 @@ def main():
 
     console.print("[bold cyan]\nHierarchy after merging:[/bold cyan]")
     hierarchy_str = str(model.hierarchy)
-    console.print(hierarchy_str)
-    save_json({"hierarchy": hierarchy_str}, output_dir, "hierarchy.json")
+    console.print(Text.from_ansi(hierarchy_str))
+    save_json(
+        {"hierarchy": Text.from_ansi(hierarchy_str).plain}, output_dir, "hierarchy.json"
+    )
 
     run_analysis(model, args, output_dir, doc_counts)
     print_resource_links(output_dir)

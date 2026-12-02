@@ -16,6 +16,7 @@ from jet.adapters.turftopic.examples.advanced.missav.utils import (
     setup_output_dir,
 )
 from rich.table import Table
+from rich.text import Text
 from turftopic import ClusteringTopicModel, KeyNMF
 
 
@@ -112,8 +113,12 @@ def main(shared_res: SharedResources, args):
     model_keynmf.hierarchy.divide_children(n_subtopics=args.n_subtopics)
     hierarchy_str = str(model_keynmf.hierarchy)
     console.print("\n[bold cyan]After Division:[/bold cyan]")
-    console.print(hierarchy_str)
-    save_json({"keynmf_hierarchy": hierarchy_str}, OUTPUT_DIR, "keynmf_hierarchy.json")
+    console.print(Text.from_ansi(hierarchy_str))
+    save_json(
+        {"keynmf_hierarchy": Text.from_ansi(hierarchy_str).plain},
+        OUTPUT_DIR,
+        "keynmf_hierarchy.json",
+    )
     rep_docs_keynmf = get_representative_docs_data(
         model_keynmf, raw_documents=corpus, top_k=None
     )
@@ -186,9 +191,9 @@ def main(shared_res: SharedResources, args):
         console.print(table)
         hierarchy_clust_str = str(model_cluster.hierarchy)
         console.print("\n[bold cyan]Cluster Hierarchy:[/bold cyan]")
-        console.print(hierarchy_clust_str)
+        console.print(Text.from_ansi(hierarchy_clust_str))
         save_json(
-            {"clustering_hierarchy": hierarchy_clust_str},
+            {"clustering_hierarchy": Text.from_ansi(hierarchy_clust_str).plain},
             OUTPUT_DIR,
             "clustering_hierarchy.json",
         )

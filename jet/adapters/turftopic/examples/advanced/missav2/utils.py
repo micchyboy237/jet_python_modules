@@ -28,7 +28,7 @@ def save_json(data: Any, path: Path, filename: str) -> Path:
     """Saves data as JSON."""
     filepath = path / filename
     with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, default=str)
+        json.dump(data, f, indent=2, default=str, ensure_ascii=False)
     return filepath
 
 

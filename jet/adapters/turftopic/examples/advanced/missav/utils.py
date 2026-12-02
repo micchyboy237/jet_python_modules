@@ -55,7 +55,7 @@ def save_json(data: Any, path: Path, filename: str) -> Path:
     # Pre-process data to convert numpy types
     clean_data = _convert_for_json(data)
     with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(clean_data, f, indent=2, default=str)
+        json.dump(clean_data, f, indent=2, default=str, ensure_ascii=False)
     return filepath
 
 

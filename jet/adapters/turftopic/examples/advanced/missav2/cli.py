@@ -74,7 +74,13 @@ def build_parser(description: str, example: str) -> argparse.ArgumentParser:
         epilog=f"Examples:\n  python {example} juc\n  python {example} ugss -r 123 --top-k 8",
         formatter_class=_Formatter,
     )
-    parser.add_argument("code", type=str, help="Code for fetching corpus data")
+    parser.add_argument(
+        "code",
+        type=str,
+        default="ugss",
+        nargs="?",
+        help="Code for fetching corpus data",
+    )
     general = parser.add_argument_group("general")
     general.add_argument("-r", "--random-state", type=int, default=42,
                          help="Random state for reproducibility")  # fmt: skip

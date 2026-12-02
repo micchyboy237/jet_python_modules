@@ -17,6 +17,7 @@ from jet.adapters.turftopic.examples.advanced.missav.utils import (
     setup_output_dir,
 )
 from rich.table import Table
+from rich.text import Text
 from turftopic import ClusteringTopicModel
 
 
@@ -165,8 +166,10 @@ def main(shared_res: SharedResources, args):
     console.print(table)
     console.print("\n[bold cyan]Hierarchy after merging:[/bold cyan]")
     hierarchy_str = str(model.hierarchy)
-    console.print(hierarchy_str)
-    save_json({"hierarchy": hierarchy_str}, OUTPUT_DIR, "hierarchy.json")
+    console.print(Text.from_ansi(hierarchy_str))
+    save_json(
+        {"hierarchy": Text.from_ansi(hierarchy_str).plain}, OUTPUT_DIR, "hierarchy.json"
+    )
     console.print("\n[bold cyan]Analyzing topics with local LLM...[/bold cyan]")
     analyzer = LlamaCppAnalyzer(use_summaries=False)
     analysis = model.analyze_topics(analyzer, use_documents=True)
