@@ -1,31 +1,60 @@
-# jet_python_modules/jet/adapters/turftopic/examples/advanced/entity_free/s3_example.py
+# jet_python_modules/jet/adapters/turftopic/examples/missav/s3_example.py
+
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.missav.config import corpus, entity_free_vectorizer
+from jet.adapters.turftopic.examples.advanced.missav.config import (
+    corpus,
+    entity_free_vectorizer,
+)
+from jet.adapters.turftopic.examples.advanced.missav.utils import (
+    console,
+    get_topic_doc_counts,
+    print_resource_links,
+    save_df,
+    save_json,
+    setup_output_dir,
+)
 from turftopic import SemanticSignalSeparation
 
-encoder = LlamaCppEncoder()
+# Setup Output
+OUTPUT_DIR = setup_output_dir(__file__)
 
+encoder = LlamaCppEncoder()
 model = SemanticSignalSeparation(
     n_components=10, encoder=encoder, vectorizer=entity_free_vectorizer, random_state=42
 )
 
-print("Fitting S3 (Nouns Only, No Entities)...")
+console.print("[bold cyan]Fitting S3 (Nouns Only, No Entities)...[/bold cyan]")
 model.fit(corpus)
 
-print("\nDiscovered Topics:")
+topics = model.get_topics(top_k=5)
+doc_counts = get_topic_doc_counts(model)
+topic_data = [
+    {
+        "topic_id": t[0],
+        "keywords": [w[0] for w in t[1]],
+        "doc_count": doc_counts.get(t[0], 0),
+    }
+    for t in topics
+]
+save_json(topic_data, OUTPUT_DIR, "topics.json")
+
+console.print("[bold cyan]\nDiscovered Topics:[/bold cyan]")
 model.print_topics(top_k=5, show_negative=True)
 
-# Visualize Concept Compass
 try:
-    print("\nGenerating Concept Compass...")
+    console.print("[bold cyan]\nGenerating Concept Compass...[/bold cyan]")
     fig = model.plot_concept_compass(0, 1)
-    # fig.show()
 except Exception as e:
-    print(f"Could not plot compass: {e}")
+    console.print(f"[red]Could not plot compass: {e}[/red]")
 
-# Analyze
-print("\nAnalyzing topics with local LLM...")
+console.print("[bold cyan]\nAnalyzing topics with local LLM...[/bold cyan]")
 analyzer = LlamaCppAnalyzer(use_summaries=False)
 analysis = model.analyze_topics(analyzer, use_documents=True)
-print(analysis.to_df())
+df_analysis = analysis.to_df()
+df_analysis["doc_count"] = df_analysis.index.map(lambda x: doc_counts.get(x, 0))
+save_df(df_analysis, OUTPUT_DIR, "llm_analysis")
+
+console.print(df_analysis)
+
+print_resource_links(OUTPUT_DIR)

@@ -1,20 +1,17 @@
-import spacy
+# jet_python_modules/jet/adapters/turftopic/examples/missav/config.py
+
 from jet.adapters.turftopic.missav import get_missav_videos_by_code
-from sklearn.feature_extraction.text import CountVectorizer
 
 print("--- Step 0: Prepare Corpus ---")
-code = "juc"
+code = "ugss"
 records = get_missav_videos_by_code(code=[code])
 corpus = records
 print(f"Corpus count: {len(corpus)}")
 
+import spacy
+from sklearn.feature_extraction.text import CountVectorizer
 
-try:
-    nlp_pos_filter = spacy.load("en_core_web_sm")
-except OSError:
-    raise OSError(
-        "Please install en_core_web_sm: python -m spacy download en_core_web_sm"
-    )
+nlp_pos_filter = spacy.load("en_core_web_sm")
 
 
 def noun_only_tokenizer(text):
@@ -23,10 +20,10 @@ def noun_only_tokenizer(text):
     return [
         token.lemma_.lower()
         for token in doc
-        if token.pos_ in ["NOUN", "PROPN"]  # Keep only Nouns
-        and not token.ent_type_  # Exclude Named Entities (ORG, PERSON, etc.)
-        and not token.is_stop  # Exclude stop words
-        and len(token) > 1  # Exclude single characters
+        if token.pos_ in ["NOUN", "PROPN"]
+        and not token.ent_type_
+        and not token.is_stop
+        and len(token) > 1
     ]
 
 
