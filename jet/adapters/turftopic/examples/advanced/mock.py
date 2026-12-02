@@ -141,6 +141,40 @@ CORPUS_LG = CORPUS + [
     "Teachers are using gamification to engage students.",
 ]
 
+# New corpus mixing generic topics with specific Named Entities (Persons, Orgs, Locations)
+CORPUS_LG_ENTS = CORPUS_LG + [
+    # Tech Entities
+    "Elon Musk announced new features for Tesla's autonomous driving software.",
+    "Tim Cook revealed the latest iPhone updates during the Apple keynote event.",
+    "Satya Nadella discussed Microsoft's investment in OpenAI and generative AI.",
+    "Mark Zuckerberg rebranded Facebook to Meta, focusing on the metaverse.",
+    "Jensen Huang stated that NVIDIA chips are essential for modern AI training.",
+    # Finance Entities
+    "Jerome Powell signaled that the Federal Reserve might pause interest rate hikes.",
+    "Warren Buffett's Berkshire Hathaway increased its stake in Japanese trading houses.",
+    "Christine Lagarde warned the European Central Bank about persistent inflation risks.",
+    "Jamie Dimon expressed caution about the US economic outlook in his annual letter.",
+    "BlackRock launched a new spot Bitcoin ETF approved by the SEC.",
+    # Political/Location Entities
+    "Volodymyr Zelenskyy addressed the United Nations regarding the war in Ukraine.",
+    "Xi Jinping hosted the Belt and Road Forum in Beijing for global leaders.",
+    "Emmanuel Macron proposed new pension reforms leading to protests in Paris.",
+    "Rishi Sunak faced criticism over his government's handling of the NHS strikes.",
+    "Joe Biden signed the Inflation Reduction Act in Washington D.C.",
+    # Science/Space Entities
+    "NASA's James Webb Space Telescope captured images of distant galaxies.",
+    "Jeff Bezos' Blue Origin successfully launched its newest crewed mission.",
+    "CERN scientists reported potential anomalies in particle physics experiments.",
+    "Greta Thunberg attended the COP28 climate summit in Dubai.",
+    "Anthony Fauci reflected on his tenure leading the NIH during the pandemic.",
+    # Sports/Culture Entities
+    "Lionel Messi joined Inter Miami, boosting MLS attendance figures.",
+    "Taylor Swift's Eras Tour became the highest-grossing tour in history.",
+    "LeBron James surpassed Kareem Abdul-Jabbar as the NBA's all-time leading scorer.",
+    "Oppenheimer directed by Christopher Nolan won multiple Academy Awards.",
+    "Serena Williams retired from professional tennis after the US Open.",
+]
+
 # Timestamps corresponding to the CORPUS above (spanning 2022-2023)
 TIMESTAMPS = [
     datetime(2022, 1, 15),  # Tech/Finance
