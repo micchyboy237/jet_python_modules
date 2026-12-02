@@ -9,29 +9,29 @@ from jet.adapters.llama_cpp.config import EMBED_MODEL
 from jet.adapters.llama_cpp.factory import get_embedding_client
 from jet.adapters.llama_cpp.types import LLAMACPP_EMBED_KEYS
 from rich.console import Console
+from rich.errors import LiveError
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskID, TextColumn
 
 console = Console()
 client = get_embedding_client()
-
-# ---------------------------------------------------------------------------
-# Global Thread Pool Management
-# ---------------------------------------------------------------------------
 _DEFAULT_MAX_WORKERS = 6
 _pool_lock = threading.Lock()
 _executor: ThreadPoolExecutor | None = None
 
+# Thread-safe progress manager
+_progress_manager_lock = threading.Lock()
+_active_progress: Progress | None = None
+_progress_users: int = 0
+
 
 def _get_executor(max_workers: int | None = None) -> ThreadPoolExecutor:
     """Lazily initialize and return the global embedding thread pool.
-
     The pool is created on first use and reused for all subsequent calls.
     ``max_workers`` only takes effect on the *first* call; later calls ignore it.
     """
     global _executor
     if _executor is None:
         with _pool_lock:
-            # Double-checked locking
             if _executor is None:
                 workers = max_workers or _DEFAULT_MAX_WORKERS
                 _executor = ThreadPoolExecutor(
@@ -44,7 +44,6 @@ def _get_executor(max_workers: int | None = None) -> ThreadPoolExecutor:
 
 def configure_embed_pool(max_workers: int = 6) -> None:
     """Set the global pool size before the first ``embed_batch`` call.
-
     Raises:
         RuntimeError: If the pool has already been initialized.
     """
@@ -65,11 +64,6 @@ def shutdown_embed_pool(wait: bool = True) -> None:
         if _executor is not None:
             _executor.shutdown(wait=wait, cancel_futures=False)
             _executor = None
-
-
-# ---------------------------------------------------------------------------
-# Public Embedding Interface
-# ---------------------------------------------------------------------------
 
 
 @overload
@@ -105,10 +99,8 @@ def embed(
     prefix: str | None = None,
 ) -> Union[list[float], list[list[float]], np.ndarray]:
     """Unified embedding interface for local or remote llama.cpp servers.
-
     - ``str`` input → uses :func:`embed_single`
     - ``list[str]`` input → uses :func:`embed_batch`
-
     Remote Optimization Notes:
         - Default ``batch_size=64`` amortizes network RTT over more texts per request.
         - Default ``max_workers=6`` prevents TCP connection saturation on WiFi/LAN.
@@ -119,7 +111,6 @@ def embed(
         if prefix:
             text = f"{prefix}{text}"
         return embed_single(text=text, model=model, return_format=return_format)
-
     if isinstance(text, list):
         if prefix:
             text = [f"{prefix}{t}" for t in text]
@@ -132,13 +123,7 @@ def embed(
             batch_size=batch_size,
             progress_description=progress_description,
         )
-
     raise TypeError(f"Unsupported input type: {type(text)}")
-
-
-# ---------------------------------------------------------------------------
-# Single & Chunk Embedding Helpers
-# ---------------------------------------------------------------------------
 
 
 def embed_single(
@@ -149,7 +134,6 @@ def embed_single(
     """Embed one text string via the ``/v1/embeddings`` endpoint."""
     response = client.embeddings.create(input=text, model=model)
     embedding = response.data[0].embedding
-
     if return_format == "list":
         return embedding
     return np.array(embedding, dtype=np.float32)
@@ -160,7 +144,6 @@ def embed_chunk(
     model: LLAMACPP_EMBED_KEYS = EMBED_MODEL,
 ) -> list[list[float]]:
     """Embed a list of texts in a **single** batched API call.
-
     Falls back to sequential single-text calls if the server rejects
     batched input (e.g., some older llama.cpp builds).
     """
@@ -169,16 +152,94 @@ def embed_chunk(
         sorted_data = sorted(response.data, key=lambda d: d.index)
         return [d.embedding for d in sorted_data]
     except Exception:
-        # Fallback: sequential single-text requests
         return [embed_single(t, model=model, return_format="list") for t in texts]
 
 
-# ---------------------------------------------------------------------------
-# Batch Embedding with Global Pool
-# ---------------------------------------------------------------------------
-
-# Lock to serialize Rich progress bar updates across concurrent embed_batch calls
 _progress_lock = threading.Lock()
+
+
+class ProgressManager:
+    """Thread-safe manager for Rich Progress displays.
+
+    Ensures only one Progress display is active at a time across all threads.
+    Multiple callers can register/unregister, but only the first caller
+    actually starts/stops the display.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._progress: Progress | None = None
+        self._task_id: TaskID | None = None
+        self._active_users = 0
+        self._description = ""
+        self._total = 0
+
+    def start(
+        self, description: str = "Processing", total: int = 0
+    ) -> tuple[Progress | None, TaskID | None]:
+        """Register a user and start progress display if not already active.
+
+        Returns:
+            Tuple of (Progress instance or None, TaskID or None)
+        """
+        with self._lock:
+            self._active_users += 1
+
+            # First user creates and starts the progress display
+            if self._active_users == 1:
+                self._description = description
+                self._total = total
+                try:
+                    self._progress = Progress(
+                        SpinnerColumn(),
+                        TextColumn("[progress.description]{task.description}"),
+                        BarColumn(),
+                        TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+                        TextColumn("({task.completed}/{task.total} texts)"),
+                        transient=True,
+                    )
+                    self._progress.start()
+                    self._task_id = self._progress.add_task(description, total=total)
+                    return self._progress, self._task_id
+                except LiveError:
+                    # Another live display is active (external to our system)
+                    # Decrement user count and return None
+                    self._active_users -= 1
+                    console.print(
+                        "[yellow]⚠️  Progress display unavailable (another live display active)[/yellow]"
+                    )
+                    return None, None
+            else:
+                # Subsequent users just get None - they'll update via the shared progress
+                return None, None
+
+    def update(self, completed: int) -> None:
+        """Update progress completion count."""
+        with self._lock:
+            if self._progress is not None and self._task_id is not None:
+                try:
+                    self._progress.update(self._task_id, completed=completed)
+                except Exception:
+                    pass  # Silently ignore update errors
+
+    def stop(self) -> None:
+        """Unregister a user and stop progress display if last user."""
+        with self._lock:
+            self._active_users -= 1
+
+            # Last user stops the progress display
+            if self._active_users == 0 and self._progress is not None:
+                try:
+                    self._progress.stop()
+                except Exception:
+                    pass
+                finally:
+                    self._progress = None
+                    self._task_id = None
+
+
+# Global progress manager instance
+_global_progress_manager = ProgressManager()
 
 
 def embed_batch(
@@ -192,14 +253,12 @@ def embed_batch(
     request_timeout: float = 120.0,
 ) -> Union[list[list[float]], np.ndarray]:
     """Embed multiple texts in parallel using the global thread pool + batching.
-
     Optimized for remote llama.cpp servers (Mac M1 client → Windows PC server):
         - Larger default ``batch_size`` (64) amortizes network round-trip latency.
         - Global pool enforces a hard concurrency ceiling across all callers.
         - Connectivity check before processing avoids silent hangs.
         - Per-batch progress updates eliminate "stuck at 0%" perception.
         - Request timeout prevents indefinite blocking on network failures.
-
     Args:
         texts: List of text strings to embed.
         model: Model identifier. Defaults to ``EMBED_MODEL`` from config.
@@ -209,14 +268,12 @@ def embed_batch(
         batch_size: Number of texts per API batch (default 64).
         progress_description: Description shown in the progress bar.
         request_timeout: Seconds to wait per batch before raising ``TimeoutError``.
-
     Returns:
         Embeddings as a numpy array or list of lists.
     """
     if not texts:
         return np.array([]) if return_format == "numpy" else []
 
-    # ---- Quick connectivity check ----------------------------------------
     if show_progress:
         console.print("[dim]Connecting to embedding server...[/dim]")
         start_time = time.monotonic()
@@ -230,16 +287,13 @@ def embed_batch(
             )
             raise
 
-    # ---- Deduplicate input texts -----------------------------------------
     text_to_indices: dict[str, list[int]] = {}
     for idx, text in enumerate(texts):
         text_to_indices.setdefault(text, []).append(idx)
-
     unique_texts = list(text_to_indices.keys())
     total_unique = len(unique_texts)
     total_texts = len(texts)
     deduped_count = total_texts - total_unique
-
     if deduped_count > 0:
         console.print(
             f"[yellow]Deduped: {total_texts} → {total_unique} "
@@ -249,31 +303,20 @@ def embed_batch(
     if batch_size is None or batch_size <= 1:
         batch_size = 1
 
-    # ---- Progress bar setup ----------------------------------------------
     progress: Progress | None = None
     task_id: TaskID | None = None
-    if show_progress:
-        progress = Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-            TextColumn("({task.completed}/{task.total} texts)"),
-            transient=True,
-        )
-        progress.start()
-        task_id = progress.add_task(progress_description, total=total_unique)
 
-    # ---- Build batches ---------------------------------------------------
+    if show_progress:
+        progress, task_id = _global_progress_manager.start(
+            progress_description, total_unique
+        )
+
     embeddings: list[list[float] | None] = [None] * total_texts
     batches = [
         (i, unique_texts[i : i + batch_size])
         for i in range(0, total_unique, batch_size)
     ]
-
-    # ---- Submit to GLOBAL pool -------------------------------------------
     executor = _get_executor(max_workers)
-
     future_to_info = {
         executor.submit(embed_chunk, batch_texts, model): (start_idx, len(batch_texts))
         for start_idx, batch_texts in batches
@@ -284,19 +327,14 @@ def embed_batch(
         start_idx, batch_len = future_to_info[future]
         try:
             batch_emb = future.result(timeout=request_timeout)
-
-            # Map embeddings back to original indices (handles duplicates)
             for offset, emb in enumerate(batch_emb):
                 unique_text = unique_texts[start_idx + offset]
                 for original_idx in text_to_indices[unique_text]:
                     embeddings[original_idx] = emb
-
-            # Thread-safe progress update
             completed_count += batch_len
-            if show_progress and task_id is not None and progress is not None:
+            if show_progress and progress is not None and task_id is not None:
                 with _progress_lock:
-                    progress.update(task_id, completed=completed_count)
-
+                    _global_progress_manager.update(completed_count)
         except TimeoutError:
             console.print(
                 f"[red]Timeout after {request_timeout}s for batch at index "
@@ -308,12 +346,9 @@ def embed_batch(
                 f"({batch_len} texts): {e}[/red]"
             )
 
-    # ---- Cleanup ---------------------------------------------------------
-    if show_progress and progress is not None:
-        with _progress_lock:
-            progress.stop()
+    if show_progress:
+        _global_progress_manager.stop()
 
-    # Filter out any None entries from failed batches
     valid_embeddings = [e for e in embeddings if e is not None]
     if len(valid_embeddings) != total_texts:
         console.print(
@@ -326,10 +361,6 @@ def embed_batch(
     return valid_embeddings
 
 
-# ---------------------------------------------------------------------------
-# CLI Smoke Test
-# ---------------------------------------------------------------------------
-
 if __name__ == "__main__":
     query = "What is a giant panda?"
     docs = [
@@ -339,12 +370,9 @@ if __name__ == "__main__":
         "Machine learning is a subset of artificial intelligence.",
         "Pandas eat bamboo and live in mountainous regions.",
     ]
-
     print("Embedding query and documents...")
     query_embedding = embed(query)
     doc_embeddings = embed(docs)
     print(f"Shape of query_embedding: {np.shape(query_embedding)}")
     print(f"Shape of doc_embeddings: {np.shape(doc_embeddings)}")
-
-    # Clean up explicitly when running as script
     shutdown_embed_pool()
