@@ -27,6 +27,18 @@ from tqdm.asyncio import tqdm_asyncio
 REDIS_CONFIG = RedisConfigParams(port=6379)
 browser_page = None
 
+# GPU Acceleration Flags for Chromium (Optimized for Mac M1/Linux)
+# --use-gl=egl: Forces EGL backend which supports Metal on macOS
+# --enable-gpu-rasterization: Offloads rasterization to GPU
+# --disable-software-rasterizer: Prevents fallback to slow CPU rendering
+CHROMIUM_GPU_ARGS = [
+    "--use-gl=egl",
+    "--enable-gpu-rasterization",
+    "--enable-zero-copy",
+    "--disable-software-rasterizer",
+    "--ignore-gpu-blocklist",
+]
+
 ScrollStrategy = Literal["none", "once", "until_stable"]
 ScrollMode = Literal["jump", "increment"]
 ScrapeStatus = Literal["started", "completed", "failed_no_html", "failed_error"]
@@ -79,12 +91,15 @@ def setup_sync_browser_session(*, headless: bool = True) -> SyncBrowser:
     logger.log(
         f"Launching persistent context at: {user_data_dir}", colors=["GRAY", "DEBUG"]
     )
+
+    # args=CHROMIUM_GPU_ARGS to enable hardware acceleration
     context = playwright.chromium.launch_persistent_context(
         user_data_dir=user_data_dir,
         headless=headless,
         executable_path=PLAYWRIGHT_CHROMIUM_EXECUTABLE,
         user_agent=ua.random,
         viewport={"width": 1440, "height": 900, "deviceScaleFactor": 0.9},
+        args=CHROMIUM_GPU_ARGS,
     )
     stealth = Stealth()
     try:
@@ -112,12 +127,15 @@ async def setup_async_browser_session(*, headless: bool = True) -> AsyncBrowser:
     logger.log(
         f"Launching persistent context at: {user_data_dir}", colors=["GRAY", "DEBUG"]
     )
+
+    # args=CHROMIUM_GPU_ARGS to enable hardware acceleration
     context = await playwright.chromium.launch_persistent_context(
         user_data_dir=user_data_dir,
         headless=headless,
         executable_path=PLAYWRIGHT_CHROMIUM_EXECUTABLE,
         user_agent=ua.random,
         viewport={"width": 1440, "height": 900, "deviceScaleFactor": 0.9},
+        args=CHROMIUM_GPU_ARGS,
     )
     stealth = Stealth()
     try:
@@ -806,10 +824,12 @@ async def ascrape_urls(
                 logger.debug(
                     "ascrape_urls: launching fast mode browser (JS disabled, non-persistent)"
                 )
+                # args=CHROMIUM_GPU_ARGS to enable hardware acceleration even in fast mode
                 browser = await playwright_instance.chromium.launch(
                     headless=headless,
                     executable_path=PLAYWRIGHT_CHROMIUM_EXECUTABLE,
                     traces_dir=traces_dir,
+                    args=CHROMIUM_GPU_ARGS,
                 )
                 context = await browser.new_context(
                     user_agent=ua.random, java_script_enabled=False
@@ -823,6 +843,8 @@ async def ascrape_urls(
                     f"Launching persistent context at: {user_data_dir}",
                     colors=["GRAY", "DEBUG"],
                 )
+                # Note: args are already handled in setup_async_browser_session if called,
+                # but here we are launching directly so we must include them.
                 context = await playwright_instance.chromium.launch_persistent_context(
                     user_data_dir=user_data_dir,
                     headless=headless,
@@ -830,6 +852,7 @@ async def ascrape_urls(
                     user_agent=ua.random,
                     viewport={"width": 1440, "height": 900, "deviceScaleFactor": 0.9},
                     traces_dir=traces_dir,
+                    args=CHROMIUM_GPU_ARGS,
                 )
                 stealth = Stealth()
                 try:
