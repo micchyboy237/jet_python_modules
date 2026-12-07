@@ -155,8 +155,10 @@ def main(shared_res: SharedResources, args):
 
     console.print("[bold cyan]--- Step 3: Final Hierarchy Summary ---[/bold cyan]")
 
-    # Print the final tree
-    console.print(model.hierarchy.print_tree(max_depth=args.max_depth, top_k=5))
+    # Print the final tree using the user-specified top_k
+    console.print(
+        model.hierarchy.print_tree(max_depth=args.max_depth, top_k=args.top_k)
+    )
 
     # Save hierarchy structure
     hierarchy_str = str(model.hierarchy)
@@ -179,12 +181,15 @@ def main(shared_res: SharedResources, args):
     table = Table(title="Leaf Topic Analysis")
     table.add_column("Path", style="cyan")
     table.add_column("Doc Count", justify="center", style="magenta")
-    table.add_column("Top Keywords", style="green")
+    table.add_column(f"Top {args.top_k} Keywords (with Scores)", style="green")
 
     for leaf in leaves:
         path_str = ".".join(map(str, leaf.path))
-        words = leaf.get_words(top_k=5)
-        keyword_str = ", ".join([w[0] for w in words])
+        # Use the user-specified top_k here
+        words = leaf.get_words(top_k=args.top_k)
+
+        # Format keywords with their scores: word(score)
+        keyword_str = ", ".join([f"{w[0]}({w[1]:.3f})" for w in words])
 
         # Estimate doc count for this specific leaf
         if leaf.document_topic_vector is not None:
@@ -194,11 +199,12 @@ def main(shared_res: SharedResources, args):
 
         table.add_row(path_str, str(int(n_docs)), keyword_str)
 
+        # Save detailed data including scores
         leaf_data.append(
             {
                 "path": path_str,
                 "doc_count_approx": int(n_docs),
-                "keywords": [w[0] for w in words],
+                "keywords": [{"word": w[0], "score": float(w[1])} for w in words],
             }
         )
 
@@ -245,6 +251,12 @@ if __name__ == "__main__":
         type=float,
         default=0.05,
         help="Minimum average keyword strength to divide (default: 0.05)",
+    )
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=5,
+        help="Number of top keywords to display per topic (default: 5)",
     )
     parser.add_argument(
         "-r",
