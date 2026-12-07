@@ -13,15 +13,18 @@ from jet.adapters.turftopic.examples.advanced.missav.utils import (
     setup_output_dir,
 )
 from rich.table import Table
+from rich.text import Text
 from turftopic import KeyNMF
 
-# Configuration for smart division
-MIN_DOCS_PER_NODE = 15  # Stop if fewer than 15 documents remain in a node
-MAX_DEPTH = 4  # Hard limit on hierarchy depth
-MIN_TOPIC_STRENGTH = 0.05  # Stop if average keyword strength is too low
 
-
-def should_divide_node(node, corpus: List[str], current_depth: int) -> bool:
+def should_divide_node(
+    node,
+    corpus: List[str],
+    current_depth: int,
+    max_depth: int,
+    min_docs_per_node: int,
+    min_topic_strength: float,
+) -> bool:
     """
     Determines if a node should be subdivided based on sensible criteria.
 
@@ -29,12 +32,15 @@ def should_divide_node(node, corpus: List[str], current_depth: int) -> bool:
         node: The TopicNode to evaluate.
         corpus: The full original corpus (used to count docs if not stored in node).
         current_depth: The current depth of the node in the tree.
+        max_depth: Maximum allowed hierarchy depth.
+        min_docs_per_node: Minimum number of documents required to divide.
+        min_topic_strength: Minimum average keyword strength to divide.
 
     Returns:
         True if the node should be divided, False otherwise.
     """
     # 1. Check Max Depth
-    if current_depth >= MAX_DEPTH:
+    if current_depth >= max_depth:
         return False
 
     # 2. Check Document Count
@@ -48,26 +54,35 @@ def should_divide_node(node, corpus: List[str], current_depth: int) -> bool:
     else:
         n_docs_in_node = 0
 
-    if n_docs_in_node < MIN_DOCS_PER_NODE:
+    if n_docs_in_node < min_docs_per_node:
         return False
 
     # 3. Check Topic Strength/Coherence (Optional heuristic)
     # If the top words have very low importance, the topic might be noise or too broad/generic
     if node.word_importance is not None:
         top_k_imp = np.sort(node.word_importance)[-10:]  # Top 10 words
-        if np.mean(top_k_imp) < MIN_TOPIC_STRENGTH:
+        if np.mean(top_k_imp) < min_topic_strength:
             return False
 
     return True
 
 
 def smart_divide_node(
-    model: KeyNMF, node, corpus: List[str], current_depth: int, n_subtopics: int = 3
+    model: KeyNMF,
+    node,
+    corpus: List[str],
+    current_depth: int,
+    n_subtopics: int = 3,
+    max_depth: int = 4,
+    min_docs_per_node: int = 15,
+    min_topic_strength: float = 0.05,
 ):
     """
     Recursively divides a node if it meets the 'should_divide' criteria.
     """
-    if not should_divide_node(node, corpus, current_depth):
+    if not should_divide_node(
+        node, corpus, current_depth, max_depth, min_docs_per_node, min_topic_strength
+    ):
         return
 
     console.print(
@@ -81,7 +96,16 @@ def smart_divide_node(
         # Recursively divide children
         if node.children:
             for child in node.children:
-                smart_divide_node(model, child, corpus, current_depth + 1, n_subtopics)
+                smart_divide_node(
+                    model,
+                    child,
+                    corpus,
+                    current_depth + 1,
+                    n_subtopics,
+                    max_depth,
+                    min_docs_per_node,
+                    min_topic_strength,
+                )
     except Exception as e:
         console.print(f"[red]Error dividing node {node.path}: {e}[/red]")
 
@@ -96,7 +120,7 @@ def main(shared_res: SharedResources, args):
 
     # Initialize KeyNMF with a small number of root topics
     # We start small and let the smart division expand only where necessary
-    n_root_topics = 3
+    n_root_topics = args.n_root_topics
 
     console.print("[bold cyan]--- Step 1: Fitting Root KeyNMF Model ---[/bold cyan]")
     model = KeyNMF(
@@ -111,24 +135,36 @@ def main(shared_res: SharedResources, args):
 
     console.print("[bold cyan]--- Step 2: Smart Recursive Division ---[/bold cyan]")
     console.print(
-        f"Criteria: Min Docs={MIN_DOCS_PER_NODE}, Max Depth={MAX_DEPTH}, Subtopics per split={args.n_subtopics}"
+        f"Criteria: Min Docs={args.min_docs_per_node}, Max Depth={args.max_depth}, "
+        f"Min Strength={args.min_topic_strength}, Subtopics per split={args.n_subtopics}"
     )
 
     # Start recursion from the root's children
     if model.hierarchy and model.hierarchy.children:
         for child in model.hierarchy.children:
             smart_divide_node(
-                model, child, corpus, current_depth=1, n_subtopics=args.n_subtopics
+                model,
+                child,
+                corpus,
+                current_depth=1,
+                n_subtopics=args.n_subtopics,
+                max_depth=args.max_depth,
+                min_docs_per_node=args.min_docs_per_node,
+                min_topic_strength=args.min_topic_strength,
             )
 
     console.print("[bold cyan]--- Step 3: Final Hierarchy Summary ---[/bold cyan]")
 
     # Print the final tree
-    console.print(model.hierarchy.print_tree(max_depth=MAX_DEPTH, top_k=5))
+    console.print(model.hierarchy.print_tree(max_depth=args.max_depth, top_k=5))
 
     # Save hierarchy structure
     hierarchy_str = str(model.hierarchy)
-    save_json({"hierarchy": hierarchy_str}, OUTPUT_DIR, "smart_hierarchy.json")
+    save_json(
+        {"hierarchy": Text.from_ansi(hierarchy_str).plain},
+        OUTPUT_DIR,
+        "smart_hierarchy.json",
+    )
 
     # Collect leaf nodes for analysis
     leaves = model.hierarchy.collect_leaves()
@@ -181,10 +217,34 @@ if __name__ == "__main__":
     )
     parser.add_argument("code", type=str, help="Code for fetching corpus data")
     parser.add_argument(
+        "--n-root-topics",
+        type=int,
+        default=3,
+        help="Number of root topics to start with (default: 3)",
+    )
+    parser.add_argument(
         "--n-subtopics",
         type=int,
         default=3,
         help="Number of subtopics to create per division (default: 3)",
+    )
+    parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=4,
+        help="Maximum hierarchy depth (default: 4)",
+    )
+    parser.add_argument(
+        "--min-docs-per-node",
+        type=int,
+        default=15,
+        help="Minimum documents required to divide a node (default: 15)",
+    )
+    parser.add_argument(
+        "--min-topic-strength",
+        type=float,
+        default=0.05,
+        help="Minimum average keyword strength to divide (default: 0.05)",
     )
     parser.add_argument(
         "-r",
