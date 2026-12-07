@@ -2,7 +2,7 @@
 import spacy
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from sklearn.feature_extraction.text import CountVectorizer
 from turftopic import Topeax
 
@@ -33,7 +33,7 @@ encoder = LlamaCppEncoder()
 model = Topeax(encoder=encoder, vectorizer=vectorizer, perplexity=30, random_state=42)
 
 print("Fitting Topeax (Nouns Only, No Entities)...")
-document_topic_matrix = model.fit_transform(CORPUS_LG_ENTS)
+document_topic_matrix = model.fit_transform(CORPUS_LG)
 
 print(f"\nAutomatically discovered {len(model.components_)} topics.")
 print("\nDiscovered Topics:")

@@ -2,7 +2,7 @@ import joblib
 import numpy as np
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from jet.adapters.turftopic.vectorizers.entity_free import EntityFreeVectorizer
 from rich.console import Console
 from rich.table import Table
@@ -97,7 +97,7 @@ def main():
 
     console.print("[bold cyan]--- Step 1: Setup Encoder and Vectorizer ---[/bold cyan]")
     encoder = LlamaCppEncoder()
-    # EntityFreeVectorizer is good for CORPUS_LG_ENTS as it handles entities intelligently
+    # EntityFreeVectorizer is good for CORPUS_LG as it handles entities intelligently
     vectorizer = EntityFreeVectorizer(
         nlp="en_core_web_sm",
         min_df=2,
@@ -124,7 +124,7 @@ def main():
     )
 
     # Fit the model
-    document_topic_matrix = model.fit_transform(CORPUS_LG_ENTS)
+    document_topic_matrix = model.fit_transform(CORPUS_LG)
 
     # Fix: Use components_ shape instead of classes_ which may not exist
     n_topics = model.components_.shape[0]
@@ -141,7 +141,7 @@ def main():
             smart_divide_node(
                 model,
                 child,
-                CORPUS_LG_ENTS,
+                CORPUS_LG,
                 current_depth=1,
                 n_subtopics=N_SUBTOPICS,
                 max_depth=MAX_DEPTH,

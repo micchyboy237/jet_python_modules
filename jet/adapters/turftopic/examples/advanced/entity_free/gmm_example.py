@@ -2,7 +2,7 @@
 import spacy
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from sklearn.decomposition import PCA
 from sklearn.feature_extraction.text import CountVectorizer
 from turftopic import GMM
@@ -43,7 +43,7 @@ model = GMM(
 )
 
 print("Fitting GMM (Nouns Only, No Entities)...")
-document_topic_matrix = model.fit_transform(CORPUS_LG_ENTS)
+document_topic_matrix = model.fit_transform(CORPUS_LG)
 
 print("\nDiscovered Topics:")
 model.print_topics(top_k=5)

@@ -142,7 +142,7 @@ CORPUS_LG = CORPUS + [
 ]
 
 # New corpus mixing generic topics with specific Named Entities (Persons, Orgs, Locations)
-CORPUS_LG_ENTS = CORPUS_LG + [
+CORPUS_LG = CORPUS_LG + [
     # Tech Entities
     "Elon Musk announced new features for Tesla's autonomous driving software.",
     "Tim Cook revealed the latest iPhone updates during the Apple keynote event.",

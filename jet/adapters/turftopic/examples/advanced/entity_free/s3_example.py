@@ -2,7 +2,7 @@
 import spacy
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from sklearn.feature_extraction.text import CountVectorizer
 from turftopic import SemanticSignalSeparation
 
@@ -35,7 +35,7 @@ model = SemanticSignalSeparation(
 )
 
 print("Fitting S3 (Nouns Only, No Entities)...")
-model.fit(CORPUS_LG_ENTS)
+model.fit(CORPUS_LG)
 
 print("\nDiscovered Topics:")
 model.print_topics(top_k=5, show_negative=True)

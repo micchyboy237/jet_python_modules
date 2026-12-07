@@ -2,7 +2,7 @@
 import spacy
 from hdbscan import HDBSCAN
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from sklearn.feature_extraction.text import CountVectorizer
 from turftopic import ClusteringTopicModel, KeyNMF
 
@@ -34,7 +34,7 @@ print("--- KeyNMF Top-Down Hierarchy (Nouns Only) ---")
 model_keynmf = KeyNMF(
     n_components=2, top_n=10, vectorizer=vectorizer, encoder=encoder, random_state=42
 )
-model_keynmf.fit(CORPUS_LG_ENTS)
+model_keynmf.fit(CORPUS_LG)
 
 print("Root Topics:")
 model_keynmf.print_topics(top_k=5)
@@ -53,7 +53,7 @@ model_cluster = ClusteringTopicModel(
     ),
     random_state=42,
 )
-model_cluster.fit_predict(CORPUS_LG_ENTS)
+model_cluster.fit_predict(CORPUS_LG)
 
 if len(model_cluster.classes_) > 0:
     print("Final Topics:")

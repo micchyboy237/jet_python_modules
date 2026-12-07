@@ -3,7 +3,7 @@ import spacy
 from hdbscan import HDBSCAN
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from sklearn.feature_extraction.text import CountVectorizer
 from turftopic import ClusteringTopicModel
 
@@ -42,7 +42,7 @@ model = ClusteringTopicModel(
 )
 
 print("--- Step 1: Initial Clustering (Nouns Only) ---")
-labels = model.fit_predict(CORPUS_LG_ENTS)
+labels = model.fit_predict(CORPUS_LG)
 initial_count = len(model.classes_)
 print(f"Initial raw topics found: {initial_count}")
 model.print_topics(top_k=5)

@@ -28,7 +28,7 @@ entity_free_vectorizer = CountVectorizer(
 )
 
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG_ENTS
+from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
 from turftopic import KeyNMF
 
 encoder = LlamaCppEncoder()
@@ -42,5 +42,5 @@ model = KeyNMF(
 )
 
 print("Fitting KeyNMF (Nouns Only, No Entities)...")
-model.fit_transform(CORPUS_LG_ENTS)
+model.fit_transform(CORPUS_LG)
 model.print_topics(top_k=5)
