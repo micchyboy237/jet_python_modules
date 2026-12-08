@@ -1,8 +1,8 @@
 import argparse
 from typing import List
 
-import joblib
 import numpy as np
+from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.examples.advanced.missav.shared_resources import (
     SharedResources,
 )
@@ -211,10 +211,14 @@ def main(shared_res: SharedResources, args):
     console.print(table)
     save_json(leaf_data, OUTPUT_DIR, "leaf_topics.json")
 
-    # Save model
-    model_path = OUTPUT_DIR / "model.joblib"
-    joblib.dump(model, model_path)
-    console.print(f"[bold blue]Model saved to:[/bold blue] {model_path}")
+    # Optional: Analyze with LLM
+    console.print("[bold cyan]--- Step 5: LLM Analysis (Optional) ---[/bold cyan]")
+    try:
+        analyzer = LlamaCppAnalyzer(use_summaries=False)
+        analysis = model.analyze_topics(analyzer, use_documents=True)
+        console.print(analysis.to_df())
+    except Exception as e:
+        console.print(f"[yellow]Could not perform LLM analysis: {e}[/yellow]")
 
 
 if __name__ == "__main__":
