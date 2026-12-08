@@ -1,4 +1,3 @@
-import joblib
 import numpy as np
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
@@ -193,11 +192,6 @@ def main():
         console.print(analysis.to_df())
     except Exception as e:
         console.print(f"[yellow]Could not perform LLM analysis: {e}[/yellow]")
-
-    # Save Model
-    output_path = "smart_hierarchy_model.joblib"
-    joblib.dump(model, output_path)
-    console.print(f"[bold blue]Model saved to:[/bold blue] {output_path}")
 
 
 if __name__ == "__main__":
