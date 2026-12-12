@@ -5,6 +5,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from datetime import datetime  # NEW
 from typing import Literal, Union, overload
 
 import numpy as np
@@ -14,10 +15,13 @@ from jet.adapters.llama_cpp.types import LLAMACPP_EMBED_KEYS
 from openai import BadRequestError
 from rich.console import Console
 from rich.errors import LiveError
+from rich.logging import RichHandler
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskID, TextColumn
 
 logger = logging.getLogger("llama_embed")
-console = Console()
+# One console shared by the progress bar AND the log handler,
+# so log lines print above the bar instead of colliding with it.
+console = Console(stderr=True)
 client = get_embedding_client()
 
 # Starting point for a GTX 1660 server with --parallel 4. Benchmark before raising.
@@ -194,6 +198,10 @@ class ProgressManager:
     Every ``start()`` must be paired with exactly one ``stop()``, even when
     the display could not be created. The first caller owns the display;
     later callers add their totals to it and advance it.
+
+    While the bar is visible, this module's logger is routed through the same
+    Rich console, so log lines print ABOVE the bar instead of colliding with it.
+    The original logger setup is restored when the bar stops.
     """
 
     def __init__(self) -> None:
@@ -202,6 +210,33 @@ class ProgressManager:
         self._task_id: TaskID | None = None
         self._active_users = 0
         self._total = 0
+        self._log_handler: logging.Handler | None = None
+        self._saved_propagate: bool = True
+
+    def _attach_log_handler(self) -> None:
+        """Send this module's logs through the progress console (idempotent)."""
+        if self._log_handler is not None:
+            return
+        handler = RichHandler(
+            console=console,
+            show_time=False,
+            show_level=False,
+            show_path=False,
+            markup=False,  # keep "[llama_embed_0]" from being read as a style tag
+        )
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        self._saved_propagate = logger.propagate
+        logger.addHandler(handler)
+        logger.propagate = False  # stop the root handler printing it a 2nd time
+        self._log_handler = handler
+
+    def _detach_log_handler(self) -> None:
+        """Restore the logger exactly as it was before the bar started."""
+        if self._log_handler is None:
+            return
+        logger.removeHandler(self._log_handler)
+        logger.propagate = self._saved_propagate
+        self._log_handler = None
 
     def start(self, description: str = "Processing", total: int = 0) -> None:
         """Register a user; create the display if this is the first one."""
@@ -223,6 +258,7 @@ class ProgressManager:
                     progress.start()
                     self._progress = progress
                     self._task_id = progress.add_task(description, total=self._total)
+                    self._attach_log_handler()  # only while the bar is live
                 except LiveError:
                     # Keep the count balanced: stop() will still be called.
                     self._progress = None
@@ -252,6 +288,7 @@ class ProgressManager:
                         self._progress.stop()
                     except Exception as e:
                         logger.debug("Progress stop failed: %s", e)
+                self._detach_log_handler()  # restore normal logging
                 self._progress = None
                 self._task_id = None
                 self._total = 0
@@ -282,6 +319,11 @@ def _check_server_once() -> None:
 # --------------------------------------------------------------------------- #
 # Concurrency tracking
 # --------------------------------------------------------------------------- #
+def _clock(ts: float) -> str:  # NEW
+    """Wall-clock time in a readable form, e.g. 21:05:12.481."""
+    return datetime.fromtimestamp(ts).strftime("%H:%M:%S.%f")[:-3]
+
+
 @dataclass(frozen=True)
 class _BatchStat:
     """Timing record for one batch, written by the worker thread that ran it."""
@@ -289,8 +331,10 @@ class _BatchStat:
     start_idx: int
     size: int
     thread: str
-    t0: float
+    t0: float  # perf_counter: exact durations
     t1: float
+    w0: float = 0.0  # NEW: wall-clock start (time.time) for readable logs
+    w1: float = 0.0  # NEW: wall-clock end
 
 
 def _run_batch(
@@ -299,13 +343,77 @@ def _run_batch(
     model: LLAMACPP_EMBED_KEYS,
     timeout: float,
 ) -> tuple[list[list[float]], _BatchStat]:
-    """Worker entry point: run one batch and record which thread ran it and when."""
-    t0 = time.monotonic()
-    embeddings = embed_chunk(texts, model, timeout)
-    stat = _BatchStat(
-        start_idx, len(texts), threading.current_thread().name, t0, time.monotonic()
+    worker: str = threading.current_thread().name  # e.g. "llama_embed_2"
+    w0 = time.time()  # NEW
+    t0 = time.perf_counter()
+    logger.info(  # NEW
+        "[%s] START batch start=%d size=%d at %s",
+        worker,
+        start_idx,
+        len(texts),
+        _clock(w0),
     )
-    return embeddings, stat
+
+    embeddings: list[list[float]] = embed_chunk(texts, model=model, timeout=timeout)
+
+    t1 = time.perf_counter()
+    w1 = time.time()  # NEW
+    logger.info(
+        "[%s] DONE  batch start=%d size=%d at %s (%.2fs)",
+        worker,
+        start_idx,
+        len(texts),
+        _clock(w1),
+        t1 - t0,
+    )
+    return embeddings, _BatchStat(
+        start_idx=start_idx,
+        size=len(texts),
+        thread=worker,
+        t0=t0,
+        t1=t1,
+        w0=w0,
+        w1=w1,
+    )
+
+
+def _log_timeline(stats: list[_BatchStat], pool_size: int) -> None:  # NEW
+    """Log one row per batch (with a Gantt bar) and a parallelism verdict."""
+    if not stats:
+        return
+
+    width = 40
+    origin = min(s.t0 for s in stats)
+    span = max(max(s.t1 for s in stats) - origin, 1e-9)
+
+    lines = [
+        "Batch timeline (offsets are seconds since the first batch started):",
+        f"  {'worker':<14} {'idx':>5} {'started at':>12} {'+start':>7} "
+        f"{'+end':>7} {'dur':>6}  timeline",
+    ]
+    for s in sorted(stats, key=lambda s: s.t0):
+        a = int((s.t0 - origin) / span * width)
+        b = max(a + 1, int((s.t1 - origin) / span * width))
+        lines.append(
+            f"  {s.thread:<14} {s.start_idx:>5} {_clock(s.w0):>12} "
+            f"{s.t0 - origin:>7.2f} {s.t1 - origin:>7.2f} {s.t1 - s.t0:>6.2f}  "
+            f"|{' ' * a}{'█' * (b - a)}{' ' * (width - b)}|"
+        )
+
+    # Verdict: how many different workers were running before ANY batch finished?
+    first_end = min(s.t1 for s in stats)
+    first_wave = [s for s in stats if s.t0 < first_end]
+    workers_in_wave = {s.thread for s in first_wave}
+    stagger = max(s.t0 for s in first_wave) - origin
+    expected = min(pool_size, len(stats))
+    ok = len(workers_in_wave) >= expected
+
+    lines.append(
+        f"  first wave: {len(workers_in_wave)}/{expected} workers were running "
+        f"at the same time, start spread {stagger * 1000:.0f} ms -> "
+        f"{'PARALLEL OK' if ok else 'NOT FULLY PARALLEL'}"
+    )
+    logger.info("\n".join(lines))
 
 
 def _log_concurrency_report(
@@ -349,6 +457,7 @@ def _log_concurrency_report(
             f"busy={busy:.2f}s ({busy / wall_s * 100:.0f}%)"
         )
     logger.info("\n".join(lines))
+    _log_timeline(stats, pool_size)  # NEW
 
 
 # --------------------------------------------------------------------------- #
@@ -371,7 +480,7 @@ def embed_batch(
         2. dedupe texts (longest first), remembering every original position
         3. split unique texts into batches, run them on the shared pool
         4. place each result back at its original position(s)
-        5. log a concurrency report (threads used, peak overlap, utilization)
+        5. log a concurrency report and batch timeline
         6. if ANY batch failed, raise (never return misaligned results)
 
     Args:
