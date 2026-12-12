@@ -212,6 +212,7 @@ class ProgressManager:
         self._total = 0
         self._log_handler: logging.Handler | None = None
         self._saved_propagate: bool = True
+        self._saved_level: int = logging.NOTSET  # NEW: save original log level
 
     def _attach_log_handler(self) -> None:
         """Send this module's logs through the progress console (idempotent)."""
@@ -226,6 +227,7 @@ class ProgressManager:
         )
         handler.setFormatter(logging.Formatter("%(message)s"))
         self._saved_propagate = logger.propagate
+        self._saved_level = logger.level  # NEW: save current level
         logger.addHandler(handler)
         logger.propagate = False  # stop the root handler printing it a 2nd time
         self._log_handler = handler
@@ -236,6 +238,7 @@ class ProgressManager:
             return
         logger.removeHandler(self._log_handler)
         logger.propagate = self._saved_propagate
+        logger.setLevel(self._saved_level)  # NEW: restore original level
         self._log_handler = None
 
     def start(self, description: str = "Processing", total: int = 0) -> None:
@@ -342,30 +345,33 @@ def _run_batch(
     texts: list[str],
     model: LLAMACPP_EMBED_KEYS,
     timeout: float,
+    verbose: bool = True,  # NEW parameter
 ) -> tuple[list[list[float]], _BatchStat]:
     worker: str = threading.current_thread().name  # e.g. "llama_embed_2"
     w0 = time.time()  # NEW
     t0 = time.perf_counter()
-    logger.info(  # NEW
-        "[%s] START batch start=%d size=%d at %s",
-        worker,
-        start_idx,
-        len(texts),
-        _clock(w0),
-    )
+    if verbose:  # NEW: conditional logging
+        logger.info(
+            "[%s] START batch start=%d size=%d at %s",
+            worker,
+            start_idx,
+            len(texts),
+            _clock(w0),
+        )
 
     embeddings: list[list[float]] = embed_chunk(texts, model=model, timeout=timeout)
 
     t1 = time.perf_counter()
     w1 = time.time()  # NEW
-    logger.info(
-        "[%s] DONE  batch start=%d size=%d at %s (%.2fs)",
-        worker,
-        start_idx,
-        len(texts),
-        _clock(w1),
-        t1 - t0,
-    )
+    if verbose:  # NEW: conditional logging
+        logger.info(
+            "[%s] DONE  batch start=%d size=%d at %s (%.2fs)",
+            worker,
+            start_idx,
+            len(texts),
+            _clock(w1),
+            t1 - t0,
+        )
     return embeddings, _BatchStat(
         start_idx=start_idx,
         size=len(texts),
@@ -487,7 +493,7 @@ def embed_batch(
         texts: Texts to embed.
         model: Model identifier. Defaults to ``EMBED_MODEL``.
         max_workers: Pool size hint (only used when the pool is first created).
-        show_progress: Show a Rich progress bar.
+        show_progress: Show a Rich progress bar AND control verbose logging.
         return_format: ``"numpy"`` or ``"list"``.
         batch_size: Texts per API call.
         progress_description: Text shown beside the progress bar.
@@ -529,12 +535,13 @@ def embed_batch(
         (i, unique_texts[i : i + batch_size])
         for i in range(0, total_unique, batch_size)
     ]
-    logger.info(
-        "Embedding %d unique texts in %d batches (batch_size=%d)",
-        total_unique,
-        len(batches),
-        batch_size,
-    )
+    if show_progress:  # NEW: only log batch info when showing progress
+        logger.info(
+            "Embedding %d unique texts in %d batches (batch_size=%d)",
+            total_unique,
+            len(batches),
+            batch_size,
+        )
 
     embeddings: list[list[float] | None] = [None] * total_texts
     failed_batches: list[int] = []
@@ -554,7 +561,12 @@ def embed_batch(
         )
         future_to_info = {
             executor.submit(
-                _run_batch, start_idx, batch_texts, model, request_timeout
+                _run_batch,
+                start_idx,
+                batch_texts,
+                model,
+                request_timeout,
+                show_progress,
             ): (start_idx, len(batch_texts))
             for start_idx, batch_texts in batches
         }
@@ -584,8 +596,11 @@ def embed_batch(
             _global_progress_manager.stop()
 
     wall_s = time.monotonic() - t_start
-    logger.info("Finished in %.2fs (%d failed batches)", wall_s, len(failed_batches))
-    _log_concurrency_report(stats, wall_s, pool_size)
+    if show_progress:  # NEW: only log summary when showing progress
+        logger.info(
+            "Finished in %.2fs (%d failed batches)", wall_s, len(failed_batches)
+        )
+        _log_concurrency_report(stats, wall_s, pool_size)
 
     if failed_batches:
         raise RuntimeError(
