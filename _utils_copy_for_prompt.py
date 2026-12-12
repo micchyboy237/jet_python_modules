@@ -1,5 +1,6 @@
 import ast
 import fnmatch
+import json
 import os
 import re
 from pathlib import Path
@@ -26,11 +27,9 @@ def find_files(
     Optimized file finder with include/exclude filters, optional content matching,
     and support for double-wildcard absolute patterns.
     """
-
     normalized_extensions = {ext.lstrip(".").lstrip("*").lower() for ext in extensions}
     matched_files: Set[str] = set()
     base_path = Path(base_dir).resolve()
-
     if not base_path.exists():
         logger.warning(f"Directory does not exist: {base_dir}")
         return []
@@ -39,7 +38,7 @@ def find_files(
         out = []
         for pat in patterns:
             pat = pat.strip()
-            if not pat:  # skip empty patterns
+            if not pat:
                 continue
             if os.path.isabs(pat):
                 out.append(pat)
@@ -57,17 +56,14 @@ def find_files(
     if not adjusted_include:
         adjusted_include = ["**/*"]
 
-    # Split includes and excludes into relative and absolute
     rel_includes = [p for p in adjusted_include if not os.path.isabs(p)]
     abs_includes = [p for p in adjusted_include if os.path.isabs(p)]
-
     abs_excludes = [p for p in adjusted_exclude if os.path.isabs(p)]
     rel_excludes = [p for p in adjusted_exclude if not os.path.isabs(p)]
 
     def is_excluded(file_path: Path) -> bool:
         """Check if file should be excluded early (absolute + relative)."""
         f_str = str(file_path)
-        # Absolute patterns
         for pat in abs_excludes:
             if "**" in pat or "*" in pat or "?" in pat:
                 if fnmatch.fnmatch(f_str, pat):
@@ -75,14 +71,12 @@ def find_files(
             else:
                 if Path(pat) in [file_path, *file_path.parents]:
                     return True
-        # Relative patterns (match from base_path)
         rel = os.path.relpath(f_str, base_path)
         for pat in rel_excludes:
             if fnmatch.fnmatch(rel, pat):
                 return True
         return False
 
-    # 1. Absolute includes (outside the project) - keep old logic
     for pattern in abs_includes:
         try:
             candidates: Iterable[Path]
@@ -129,7 +123,6 @@ def find_files(
         except OSError as e:
             logger.error(f"Error traversing {pattern}: {e}")
 
-    # 2. Relative includes - single fast walk
     if rel_includes:
         try:
             candidates = base_path.rglob("**/*")
@@ -138,7 +131,6 @@ def find_files(
                     continue
                 if is_excluded(file_path):
                     continue
-                # Quick check: does this file match ANY of our include patterns?
                 rel = str(file_path.relative_to(base_path))
                 if not any(fnmatch.fnmatch(rel, pat) for pat in rel_includes):
                     continue
@@ -162,7 +154,6 @@ def find_files(
         except OSError as e:
             logger.error(f"Error traversing base directory: {e}")
 
-    # Final content filtering
     final_files = [
         f
         for f in matched_files
@@ -170,7 +161,6 @@ def find_files(
             f, include_content_patterns, exclude_content_patterns, case_sensitive
         )
     ]
-
     return sorted(final_files)
 
 
@@ -182,28 +172,23 @@ def matches_content(
 ) -> bool:
     if not include_patterns and not exclude_patterns:
         return True
-
     try:
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
-
         if not case_sensitive:
             content = content.lower()
             include_patterns = [p.lower() for p in include_patterns]
             exclude_patterns = [p.lower() for p in exclude_patterns]
-
         if include_patterns and not any(
             fnmatch.fnmatch(content, p) if any(x in p for x in "*?") else p in content
             for p in include_patterns
         ):
             return False
-
         if exclude_patterns and any(
             fnmatch.fnmatch(content, p) if any(x in p for x in "*?") else p in content
             for p in exclude_patterns
         ):
             return False
-
         return True
     except (OSError, IOError) as e:
         logger.error(f"Error reading {file_path}: {e}")
@@ -238,38 +223,29 @@ def format_file_structure(
         exclude_content,
         case_sensitive,
     )
-    # Create a new set for absolute file paths
     absolute_file_paths = set()
-
     for file in files:
         if not file.startswith("/"):
             file = os.path.join(file_dir, file)
         absolute_file_paths.add(os.path.relpath(file))
-
     files = list(absolute_file_paths)
-
     dir_structure = {}
     total_char_length = 0
-
     for file in files:
         file = os.path.relpath(file)
         dirs = file.split(os.sep)
         current_level = dir_structure
-
         if file.startswith("/"):
             dirs.pop(0)
         if ".." in dirs:
             dirs = [dir for dir in dirs if dir != ".."]
-
         for dir_name in dirs[:-1]:
             if dir_name not in current_level:
                 current_level[dir_name] = {}
             current_level = current_level[dir_name]
-
         file_path = os.path.join(base_dir, file)
         file_length = get_file_length(file_path, shorten_funcs)
         total_char_length += file_length
-
         if show_file_length:
             current_level[f"{dirs[-1]} ({file_length})"] = None
         else:
@@ -304,7 +280,6 @@ def format_file_structure(
     print("\n")
     num_files = len(files)
     logger.log("[gray]Number of Files:[/gray]", f"[cyan]{num_files:,}[/cyan]")
-
     logger.log(
         "[gray]Files Char Count:[/gray]",
         f"[bold green]{total_char_length:,}[/bold green]",
@@ -323,7 +298,6 @@ def strip_comments(content: str, remove_triple_quoted_definitions: bool = False)
     result_lines = []
     in_triple_quote = False
     current_quote = ""
-
     for line in lines:
         if not in_triple_quote:
             match = triple_quote_pattern.search(line)
@@ -343,7 +317,6 @@ def strip_comments(content: str, remove_triple_quoted_definitions: bool = False)
                 stripped = line.strip()
                 if stripped.startswith("#"):
                     continue  # remove full-line comment
-
                 # walk through chars and detect # only if not inside quotes
                 new_line = []
                 in_single = in_double = False
@@ -361,7 +334,6 @@ def strip_comments(content: str, remove_triple_quoted_definitions: bool = False)
                     else:
                         new_line.append(ch)
                     i += 1
-
                 cleaned = "".join(new_line).rstrip()
                 if cleaned:
                     result_lines.append(cleaned)
@@ -369,11 +341,9 @@ def strip_comments(content: str, remove_triple_quoted_definitions: bool = False)
             # inside triple quotes
             if not (remove_triple_quoted_definitions and current_quote == '"""'):
                 result_lines.append(line)
-
             if current_quote in line:
                 if line.count(current_quote) % 2 == 1:
                     in_triple_quote = False
-
     cleaned = re.sub(r"\n\s*\n", "\n", "\n".join(result_lines)).strip()
     return cleaned
 
@@ -397,41 +367,88 @@ def clean_logging(content: str) -> str:
     result = []
     i = 0
     n = len(content)
-
     while i < n:
         match = _LOGGING_CALL_RE.search(content, i)
         if not match:
             result.append(content[i:])
             break
-
         # Keep text before logging call
         result.append(content[i : match.start()])
-
         # Scan forward to find the matching closing parenthesis
         depth = 1
         j = match.end()
-
         while j < n and depth > 0:
             if content[j] == "(":
                 depth += 1
             elif content[j] == ")":
                 depth -= 1
             j += 1
-
         # Skip the logging call entirely
         i = j
-
     cleaned = "".join(result)
-
     # Normalize excessive blank lines
     cleaned = re.sub(r"\n\s*\n", "\n", cleaned)
-
     return cleaned
 
 
 def clean_print(content):
     """Removes print statements from the given content, including multi-line ones."""
     return re.sub(r"print\(.+?\)(,?.*?\))?", "", content, flags=re.DOTALL)
+
+
+def convert_notebook_to_markdown(notebook_path: str) -> str:
+    """
+    Convert a Jupyter notebook (.ipynb) to markdown format.
+
+    This extracts only the essential content (markdown cells and code cells)
+    without outputs, significantly reducing token count compared to raw JSON.
+
+    Args:
+        notebook_path: Path to the .ipynb file
+
+    Returns:
+        Markdown string representation of the notebook
+    """
+    try:
+        with open(notebook_path, "r", encoding="utf-8") as f:
+            notebook = json.load(f)
+
+        content_lines: List[str] = []
+
+        for cell in notebook.get("cells", []):
+            cell_type = cell.get("cell_type", "")
+            source = cell.get("source", [])
+
+            # Handle source which can be a list of strings or a single string
+            if isinstance(source, list):
+                source_text = "".join(source)
+            else:
+                source_text = source
+
+            if cell_type == "markdown":
+                # Add markdown content directly
+                if source_text.strip():
+                    content_lines.append(source_text)
+                    content_lines.append("")  # Empty line between cells
+
+            elif cell_type == "code":
+                # Add code in a code block
+                if source_text.strip():
+                    content_lines.append("```python")
+                    content_lines.append(source_text.rstrip())
+                    content_lines.append("```")
+                    content_lines.append("")  # Empty line between cells
+
+        # Join and clean up excessive newlines
+        result = "\n".join(line.rstrip() for line in content_lines)
+        result = re.sub(r"\n{3,}", "\n\n", result)
+
+        return result.strip()
+
+    except Exception as e:
+        logger.error(f"Error converting notebook {notebook_path}: {str(e)}")
+        # Fallback: return empty string or raw content
+        return ""
 
 
 def clean_content(
@@ -445,6 +462,9 @@ def clean_content(
         content = strip_comments(content, remove_triple_quoted_definitions)
         if shorten_funcs:
             content = shorten_functions(content)
+    elif file_path.endswith(".ipynb"):
+        # Convert notebook to markdown to reduce token count
+        content = convert_notebook_to_markdown(file_path)
     # content = clean_logging(content)
     # content = clean_print(content)
     return content
@@ -524,7 +544,6 @@ def shorten_functions(content: str, remove_class_vars: bool = False) -> str:
             result = process_node(node)
             if result:
                 definitions.append(result)
-
     return dedent("\n".join(definitions))
 
 

@@ -6,6 +6,7 @@ chonkie                            1.7.0              /Users/jethroestrada/Deskt
 codependpy                         0.1.1              /Users/jethroestrada/Desktop/External_Projects/Utils/codependpy
 datasketch                         2.0.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datasketch
 faster-whisper                     1.2.1              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/faster-whisper
+gliformer                          0.1.4              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/GLiFormer
 googletrans                        4.0.2              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/googletrans
 jet-telemetry                      1.0.0              /Users/jethroestrada/Desktop/External_Projects/Jet_Projects/jet_python_modules/python-projects/jet-telemetry
 keybert                            0.9.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/KeyBERT
@@ -16,5 +17,6 @@ llama-index-memory-mem0            2.1.0              /Users/jethroestrada/Deskt
 llama-index-retrievers-bm25        0.8.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/llama_index/llama-index-integrations/retrievers/llama-index-retrievers-bm25
 markdown-it-py                     4.2.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/markdown-it-py
 nova-vad                           1.0.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/audio/nova-vad
+qdrant-client                      1.20.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/qdrant-client
 searxng                            2026.8.4+c63835bd2 /Users/jethroestrada/Desktop/External_Projects/AI/apps/searxng
 turftopic                          0.30.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/turftopic

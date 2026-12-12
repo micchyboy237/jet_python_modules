@@ -30,6 +30,11 @@
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/faster-whisper"
     },
     {
+        "name": "gliformer",
+        "version": "0.1.4",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/GLiFormer"
+    },
+    {
         "name": "googletrans",
         "version": "4.0.2",
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/googletrans"
@@ -78,6 +83,11 @@
         "name": "nova-vad",
         "version": "1.0.0",
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/audio/nova-vad"
+    },
+    {
+        "name": "qdrant-client",
+        "version": "1.20.0",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/qdrant-client"
     },
     {
         "name": "searxng",

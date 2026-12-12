@@ -39,13 +39,6 @@ def truncate_texts(
 ) -> str | list[str]:
     """Truncate texts to a maximum token count, preserving sentence boundaries when possible.
 
-    Based on text_chunker.py's truncate_texts_fast approach with these advantages:
-    - Uses split_sentences_with_separators() for single-pass splitting with separators included
-    - No manual separator extraction or sentence position hunting after splitting
-    - No parallel sentence/separator array management
-    - Simple "".join() reconstruction since separators are already part of sentences
-    - Returns matching type: string input → string output, list input → list output
-
     Args:
         texts: Single text or list of texts to truncate.
         model: Model key for tokenizer (default: LLM_MODEL).
@@ -56,7 +49,7 @@ def truncate_texts(
 
     Returns:
         Truncated text string (if input was str) or list of truncated strings (if input was list).
-        Empty strings from empty inputs are preserved for string input, filtered for list input.
+        Empty strings from empty inputs are preserved to maintain index alignment.
     """
     from jet.wordnet.sentence import split_sentences_with_separators
 
@@ -86,18 +79,14 @@ def truncate_texts(
         text_iter = texts
 
     for text in text_iter:
+        # Preserve empty strings to maintain index alignment with input list
         if not text or not text.strip():
-            if single_input:
-                results.append("")
+            results.append("")
             continue
 
         original_tokens = len(tokenizer.encode(text, add_special_tokens=False))
-
         if original_tokens <= max_tokens:
             results.append(text.strip())
-            # logger.debug(
-            #     f"Text fits within limit ({original_tokens}/{max_tokens} tokens), no truncation needed"
-            # )
             continue
 
         if not strict_sentences:
@@ -116,26 +105,20 @@ def truncate_texts(
         sentences = split_sentences_with_separators(
             text, valid_only=valid_sentences_only
         )
+
         if not sentences:
             logger.debug(f"No sentences found in text: {text[:50]}...")
-            if single_input:
-                results.append("")
+            results.append("")
             continue
 
         current_tokens = 0
         kept_sentences = []
-        total_sentences = len(sentences)
 
         for sentence in sentences:
             sentence_tokens = tokenizer.encode(sentence, add_special_tokens=False)
             sentence_len = len(sentence_tokens)
 
             if current_tokens + sentence_len > max_tokens:
-                # logger.debug(
-                #     f"Truncating at sentence boundary: {current_tokens}/{max_tokens} tokens, "
-                #     f"next sentence adds {sentence_len} tokens "
-                #     f"(kept {len(kept_sentences)}/{total_sentences} sentences)"
-                # )
                 break
 
             kept_sentences.append(sentence)
@@ -144,10 +127,6 @@ def truncate_texts(
         if kept_sentences:
             truncated = "".join(kept_sentences).strip()
             results.append(truncated)
-            # logger.debug(
-            #     f"Sentence-boundary truncation: {original_tokens} → {current_tokens} tokens, "
-            #     f"{len(kept_sentences)}/{total_sentences} sentences kept"
-            # )
         else:
             logger.debug(
                 f"No complete sentence fits within {max_tokens} tokens, "
