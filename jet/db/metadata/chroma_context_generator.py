@@ -484,7 +484,7 @@ if __name__ == "__main__":
     # TABLES_FILTER = None  # Set to None to include all tables
 
     context = generate_rag_context(DB_PATH, tables_filter=TABLES_FILTER)
-    output_file = OUTPUT_DIR / "chroma_db_context.txt"
+    output_file = OUTPUT_DIR / "chroma_db_context.md"
     with open(output_file, "w") as f:
         f.write(context)
 

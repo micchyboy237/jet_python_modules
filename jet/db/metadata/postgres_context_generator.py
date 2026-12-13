@@ -1149,10 +1149,7 @@ def generate_rag_context(
 
 DEFAULT_DB_URL = "postgresql://jethroestrada:@localhost:5432/jobs_db3"
 DEFAULT_OUTPUT = (
-    Path(__file__).parent
-    / "generated"
-    / Path(__file__).stem
-    / "postgres_db_context.txt"
+    Path(__file__).parent / "generated" / Path(__file__).stem / "postgres_db_context.md"
 )
 
 
