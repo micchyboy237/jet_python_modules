@@ -8,15 +8,7 @@ from jet.adapters.llama_cpp.chunking_utils import truncate_texts
 from jet.adapters.llama_cpp.config import EMBED_MODEL
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
-from jet.wordnet.keywords.helpers import preprocess_texts
-from jet.wordnet.n_grams import score_documents_by_ngrams
-from rich.console import Console
-from topicwizard.figures.documents import document_map
-from topicwizard.figures.topics import topic_barcharts, topic_map
-from turftopic import KeyNMF
-from turftopic.vectorizers.spacy import NounPhraseCountVectorizer
-
-from .config import (
+from jet.adapters.turftopic.missav.config import (
     LLM_CONTEXT,
     LLM_DESCRIPTION_PROMPT,
     LLM_MODEL_NAME,
@@ -25,8 +17,8 @@ from .config import (
     LLM_SYSTEM_PROMPT,
     LLM_USE_SUMMARIES,
 )
-from .services import get_missav_video_records_by_code
-from .types import (
+from jet.adapters.turftopic.missav.services import get_missav_video_records_by_code
+from jet.adapters.turftopic.missav.types import (
     ClusterTopicsResult,
     DocumentTopicAssignment,
     RawInputs,
@@ -39,6 +31,13 @@ from .types import (
     VideoRef,
     VisualizationFigures,
 )
+from jet.wordnet.keywords.helpers import preprocess_texts
+from jet.wordnet.n_grams import score_documents_by_ngrams
+from rich.console import Console
+from topicwizard.figures.documents import document_map
+from topicwizard.figures.topics import topic_barcharts, topic_map
+from turftopic import KeyNMF
+from turftopic.vectorizers.spacy import NounPhraseCountVectorizer
 
 console = Console()
 

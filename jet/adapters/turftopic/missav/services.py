@@ -1,9 +1,71 @@
-from typing import Literal, Union, overload
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Any, Literal, Union, overload
 
 import numpy as np
-from jet.logger import logger
+from qdrant_client import QdrantClient
+from qdrant_client.http import models
 
-from .types import VideoRecord
+QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
+COLLECTION_NAME = "jav_videos"
+
+
+@dataclass
+class VideoRecord:
+    """Represents a single JAV video record extracted from Qdrant."""
+
+    id: str
+    code: str
+    episode: str
+    video_id: str
+    title: str
+    url: str | None = None
+    thumbnail: str | None = None
+    preview: str | None = None
+    details: str | None = None
+    release_date: str | None = None
+    genres: list[str] = field(default_factory=list)
+    video_count: int = 0
+    embedding: np.ndarray | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_qdrant_payload(
+        cls, payload: dict[str, Any], embedding: np.ndarray | None = None
+    ) -> VideoRecord:
+        """Create a VideoRecord from a Qdrant point payload.
+
+        Priority for URL: url -> url_uncnsrd -> url_engsub
+        """
+        # Determine the best available URL
+        url = payload.get("url")
+        if not url:
+            url = payload.get("url_uncnsrd")
+        if not url:
+            url = payload.get("url_engsub")
+
+        return cls(
+            id=payload.get("id", ""),
+            code=payload.get("code", ""),
+            episode=str(payload.get("episode", "")),
+            video_id=payload.get("video_id", ""),
+            title=payload.get("title", ""),
+            url=url,
+            thumbnail=payload.get("thumbnail"),
+            preview=payload.get("preview"),
+            details=payload.get("details"),
+            release_date=payload.get("release_date"),
+            genres=payload.get("genres") or [],
+            video_count=payload.get("video_count", 0),
+            embedding=embedding,
+        )
+
+
+def _get_qdrant_client() -> QdrantClient:
+    """Initialize and return a Qdrant client."""
+    return QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
 
 
 def _load_rows(
@@ -11,104 +73,72 @@ def _load_rows(
     limit: int | None,
     include_embeddings: bool,
 ) -> list[dict]:
-    """Run the grouped (code, episode) query and return raw DB rows."""
-    import psycopg
-    from psycopg.rows import dict_row
+    """Load raw rows from Qdrant jav_videos collection.
 
-    codes = code or ["ssni", "ssis", "snis"]
-    conninfo = "dbname=missav_db1 user=jethroestrada host=localhost port=5432"
-    embedding_select = (
-        ",\n"
-        "            (array_agg(v.embedding ORDER BY length(v.details) ASC NULLS LAST))[1] AS embedding"
-        if include_embeddings
-        else ""
-    )
-    sql = f"""
-        SELECT
-            v.code,
-            v.episode,
-            (
-                array_agg(v.id ORDER BY
-                    CASE
-                        WHEN v.url NOT LIKE '%%-uncensored-leak'
-                         AND v.url NOT LIKE '%%-english-subtitle' THEN 0
-                        WHEN v.url LIKE '%%-uncensored-leak'        THEN 1
-                        ELSE 2
-                    END,
-                    v.id
-                )
-            )[1]                                                              AS id,
-            (
-                array_agg(v.video_id ORDER BY
-                    CASE
-                        WHEN v.url NOT LIKE '%%-uncensored-leak'
-                         AND v.url NOT LIKE '%%-english-subtitle' THEN 0
-                        WHEN v.url LIKE '%%-uncensored-leak'        THEN 1
-                        ELSE 2
-                    END,
-                    v.id
-                )
-            )[1]                                                                 AS video_id,
-            count(DISTINCT v.id)                                                 AS video_count,
-            (array_agg(v.title ORDER BY length(v.title) ASC NULLS LAST))[1]      AS title,
-            (array_agg(v.thumbnail ORDER BY v.id))[1]                            AS thumbnail,
-            (array_agg(v.preview   ORDER BY v.id))[1]                            AS preview,
-            (array_agg(v.details ORDER BY length(v.details) ASC NULLS LAST))[1]  AS details,
-            (array_agg(v.release_date ORDER BY
-                CASE
-                    WHEN v.url NOT LIKE '%%-uncensored-leak'
-                     AND v.url NOT LIKE '%%-english-subtitle' THEN 0
-                    WHEN v.url LIKE '%%-uncensored-leak'        THEN 1
-                    ELSE 2
-                END,
-                v.id
-            ))[1]                                                             AS release_date,
-            array_agg(DISTINCT g.genre)
-                FILTER (WHERE g.genre IS NOT NULL
-                          AND g.genre <> ''
-                          AND lower(btrim(g.genre)) NOT IN ('uncensored leak', 'english subtitle')) AS genres,
-            min(v.created_at)                                                 AS created_at,
-            max(v.updated_at)                                                 AS updated_at,
-            (array_agg(v.url ORDER BY v.id)
-                FILTER (WHERE v.url NOT LIKE '%%-uncensored-leak'
-                           AND v.url NOT LIKE '%%-english-subtitle'))[1]       AS url,
-            (array_agg(v.url ORDER BY v.id)
-                FILTER (WHERE v.url LIKE '%%-uncensored-leak'))[1]             AS url_uncnsrd,
-            (array_agg(v.url ORDER BY v.id)
-                FILTER (WHERE v.url LIKE '%%-english-subtitle'))[1]            AS url_engsub{embedding_select}
-        FROM public.videos v
-        LEFT JOIN LATERAL unnest(v.genres) AS g(genre) ON true
-        WHERE
-            v.code = ANY(%(codes)s)
-            AND btrim(v.code)    <> ''
-            AND btrim(v.episode) <> ''
-            AND v.title          IS NOT NULL
-            AND v.details        IS NOT NULL
-            AND v.release_date   IS NOT NULL
-            AND v.genres         IS NOT NULL
-            AND cardinality(v.genres) > 0
-        GROUP BY
-            v.code,
-            v.episode
-        ORDER BY
-            v.code,
-            v.episode
+    Args:
+        code: Optional list of video codes to filter by.
+        limit: Optional maximum number of records to return.
+        include_embeddings: Whether to include vector embeddings in the result.
+
+    Returns:
+        List of dictionaries containing payload data and optionally embeddings.
     """
-    params: dict = {"codes": codes}
-    if limit is not None:
-        sql += "\n        LIMIT %(limit)s"
-        params["limit"] = limit
+    client = _get_qdrant_client()
 
-    try:
-        with psycopg.connect(conninfo, row_factory=dict_row) as conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, params)
-                rows = cur.fetchall()
-    except Exception as e:
-        logger.error("Failed to load missav videos: %s", e)
-        raise
+    # Build filter if codes are provided
+    scroll_filter = None
+    if code:
+        scroll_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="code",
+                    match=models.MatchAny(any=code),
+                )
+            ]
+        )
 
-    logger.info("Loaded %d grouped rows for codes=%s", len(rows), codes)
+    all_points: list[models.Record] = []
+    offset = None
+    page_size = 100
+
+    # Paginate through results using scroll
+    while True:
+        points, next_offset = client.scroll(
+            collection_name=COLLECTION_NAME,
+            scroll_filter=scroll_filter,
+            limit=page_size,
+            offset=offset,
+            with_payload=True,
+            with_vectors=include_embeddings,
+        )
+        all_points.extend(points)
+
+        # Check if we've reached the limit
+        if limit and len(all_points) >= limit:
+            all_points = all_points[:limit]
+            break
+
+        # Check if there are more pages
+        if next_offset is None:
+            break
+
+        offset = next_offset
+
+    # Convert to list of dicts
+    rows = []
+    for point in all_points:
+        row = {"payload": point.payload or {}}
+        if include_embeddings and point.vector is not None:
+            # Handle both single vector and named vectors
+            if isinstance(point.vector, dict):
+                # Use the 'semantic' dense vector if available
+                vector_data = point.vector.get("semantic")
+                if vector_data is not None:
+                    row["vector"] = np.array(vector_data, dtype=np.float32)
+            else:
+                row["vector"] = np.array(point.vector, dtype=np.float32)
+        rows.append(row)
+
     return rows
 
 
@@ -116,28 +146,18 @@ def get_missav_video_records_by_code(
     code: list[str] | None = None,
     limit: int | None = None,
 ) -> list[VideoRecord]:
-    """
-    Load one record per (code, episode) group.
+    """Retrieve JAV video records from Qdrant by code(s).
 
-    Each record keeps the DB identifiers (``id``, ``video_id``, ``url``) together
-    with the ``text`` (title + details) used for topic modeling, so the two can
-    never get out of sync while the pipeline filters, sorts, or slices.
+    Args:
+        code: Optional list of video codes (e.g., ['hodv', 'aldn']) to filter by.
+              If None, returns all videos up to the limit.
+        limit: Optional maximum number of records to return.
+
+    Returns:
+        List of VideoRecord objects.
     """
-    rows = _load_rows(code, limit, include_embeddings=False)
-    records: list[VideoRecord] = [
-        {
-            "id": r["id"],
-            "video_id": r["video_id"],
-            "url": r["url"],
-            "code": r["code"],
-            "episode": r["episode"],
-            "title": r["title"],
-            "text": f"{r['title']}\n\n{r['details']}",
-        }
-        for r in rows
-    ]
-    logger.info("Built %d video records (with ids)", len(records))
-    return records
+    rows = _load_rows(code=code, limit=limit, include_embeddings=False)
+    return [VideoRecord.from_qdrant_payload(row["payload"]) for row in rows]
 
 
 @overload
@@ -164,70 +184,39 @@ def get_missav_videos_by_code(
     *,
     include_embeddings: bool = False,
 ) -> Union[list[str], tuple[list[str], np.ndarray]]:
-    """
-    Load video items grouped by (code, episode) from the missav DB, mirroring
-    the logic in extract_videos_grouped_by_episode_code.sh.
-
-    Each row is reduced to a representative video (preferring the "normal"
-    non-uncensored/non-engsub version, then uncensored, then engsub) with
-    merged, deduplicated genres. Results are formatted as strings containing
-    title, details, and genres.
-
-    NOTE: this returns plain strings only (ids are dropped). Use
-    ``get_missav_video_records_by_code`` when you need to map results back
-    to DB rows.
+    """Retrieve JAV video IDs and optionally their embeddings from Qdrant.
 
     Args:
-        code: List of codes to filter on (e.g. ['ssni', 'ssis', 'snis']).
-              Defaults to ('ssni', 'ssis', 'snis') when None.
-        limit: Max number of grouped rows to return. When None (default),
-               no LIMIT clause is applied and all matching rows are returned.
-        include_embeddings: When True, also return a numpy array of embeddings
-            (one row per formatted string). Groups whose representative row has
-            a NULL embedding are skipped. The embedding column is only fetched
-            from the DB when this is True.
+        code: Optional list of video codes to filter by.
+        limit: Optional maximum number of records to return.
+        include_embeddings: If True, also return embeddings as a numpy array.
 
     Returns:
-        - When ``include_embeddings=False``: a list of formatted strings.
-        - When ``include_embeddings=True``: a tuple
-          ``(formatted_strings, embeddings)`` where ``embeddings`` is a
-          ``np.ndarray`` of shape ``(n, 768)`` and ``float32``, aligned
-          index-wise with ``formatted_strings``.
+        If include_embeddings is False: list of video_id strings.
+        If include_embeddings is True: tuple of (list of video_id strings, numpy array of embeddings).
     """
-    rows = _load_rows(code, limit, include_embeddings)
+    rows = _load_rows(code=code, limit=limit, include_embeddings=include_embeddings)
 
-    formatted: list[str] = []
-    embeddings: list[list[float]] = []
-    embedding_dim: int | None = None
+    video_ids = [row["payload"].get("video_id", "") for row in rows]
 
-    for row in rows:
-        if include_embeddings and row["embedding"] is None:
-            continue
-        title = row["title"]
-        details = row["details"]
-        formatted.append(f"{title}\n\n{details}")
-        if include_embeddings:
-            vec = _parse_embedding(row["embedding"])
-            if vec is None:
-                formatted.pop()
-                continue
-            if embedding_dim is None:
-                embedding_dim = len(vec)
-            elif len(vec) != embedding_dim:
-                logger.warning(
-                    "Skipping row with embedding dim %d (expected %d) for code=%r episode=%r",
-                    len(vec),
-                    embedding_dim,
-                    row["code"],
-                    row["episode"],
-                )
-                formatted.pop()
-                continue
-            embeddings.append(vec)
+    if include_embeddings:
+        embeddings = []
+        for row in rows:
+            if "vector" in row:
+                embeddings.append(row["vector"])
+            else:
+                # Fallback: create zero vector if embedding not found
+                embeddings.append(np.zeros(768, dtype=np.float32))
 
-    if not include_embeddings:
-        return formatted
-    if not embeddings:
-        return formatted, np.empty((0, embedding_dim or 768), dtype=np.float32)
-    emb_array = np.asarray(embeddings, dtype=np.float32)
-    return formatted, emb_array
+        if embeddings:
+            return video_ids, np.stack(embeddings)
+        else:
+            return video_ids, np.empty((0, 768), dtype=np.float32)
+
+    return video_ids
+
+
+if __name__ == "__main__":
+    from jet.adapters.turftopic.missav.main.main_services import main
+
+    main()
