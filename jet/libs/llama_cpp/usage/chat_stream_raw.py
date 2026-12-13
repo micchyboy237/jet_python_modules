@@ -1,65 +1,52 @@
 import argparse
-import os
+from typing import Iterable
 
+from jet.adapters.llama_cpp.config import LLM_BASE_URL, LLM_MODEL
 from jet.libs.llama_cpp.utils.performance_tracker import PerformanceTracker, log_metrics
 from jet.logger import logger
 from openai import OpenAI, Stream
-from openai.types.chat import ChatCompletionChunk
+from openai.types.chat import (
+    ChatCompletionChunk,
+    ChatCompletionMessageParam,
+    ChatCompletionToolUnionParam,
+)
 
 client = OpenAI(
-    base_url=os.getenv("LLAMA_CPP_LLM_URL", "http://localhost:1234/v1"),
-    api_key="sk-1234",
+    base_url=LLM_BASE_URL,
+    api_key="not-needed",
 )
 
 
 def run_chat_stream(
-    user_prompt: str,
-    system_prompt: str | None = None,
+    messages: Iterable[ChatCompletionMessageParam],
+    *,
+    tools: Iterable[ChatCompletionToolUnionParam] | None = None,
+    model: str = LLM_MODEL,
     enable_thinking: bool = False,
     verbose: bool = False,
     **kwargs,
-):
-    messages = []
-    if system_prompt:
-        messages.append(
-            {
-                "role": "system",
-                "content": system_prompt,
-            }
-        )
-    messages.append(
-        {
-            "role": "user",
-            "content": user_prompt,
-        }
-    )
-
-    if system_prompt:
-        if verbose:
-            logger.log("System prompt: ", system_prompt, colors=["PURPLE", "DEBUG"])
-    if verbose:
-        logger.log("User prompt: ", user_prompt, colors=["GRAY", "DEBUG"])
-
+) -> str:
     tracker = PerformanceTracker()
 
     create_kwargs = dict(
-        model=os.getenv("LLAMA_CPP_LLM_MODEL", "not-needed"),
+        model=model,
         messages=messages,
-        seed=42,
-        max_tokens=1024,
-        temperature=0.7,
-        top_p=0.95,
-        presence_penalty=1.5,
-        frequency_penalty=0.0,
-        stream_options={"include_usage": True},
-        extra_body={
-            "top_k": 20,
-            "min_p": 0.0,
-            "repetition_penalty": 1.0,  # llama.cpp specific param
-            "chat_template_kwargs": {
-                "enable_thinking": enable_thinking,
-            },
-        },
+        tools=tools,
+        # seed=42,
+        # max_tokens=1024,
+        # temperature=0.7,
+        # top_p=0.95,
+        # presence_penalty=1.5,
+        # frequency_penalty=0.0,
+        # stream_options={"include_usage": True},
+        # extra_body={
+        #     "top_k": 20,
+        #     "min_p": 0.0,
+        #     "repetition_penalty": 1.0,  # llama.cpp specific param
+        #     "chat_template_kwargs": {
+        #         "enable_thinking": enable_thinking,
+        #     },
+        # },
         stream=True,
         **kwargs,
     )
