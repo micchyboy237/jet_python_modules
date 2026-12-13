@@ -24,6 +24,7 @@ class QdrantContextSettings:
     include_hnsw_config: bool = True
     include_optimizer_config: bool = True
     include_cluster_info: bool = False
+    include_samples: bool = False  # New option
     diversity_payload_keys: Optional[List[str]] = None
     exclude_payload_keys: Set[str] = field(default_factory=set)
 
@@ -111,53 +112,56 @@ class QdrantContextGenerator:
             parts.append(f"- **Ef Construct**: `{hnsw.ef_construct}`")
             parts.append(f"- **Full Scan Threshold**: `{hnsw.full_scan_threshold}`")
 
-        # 5. Sample Data
-        parts.append("\n## Sample Data")
-        samples = self.get_sample_data()
-        if samples:
-            for i, point in enumerate(samples):
-                parts.append(f"\n### Sample {i + 1}")
-                parts.append(f"- **ID**: `{point.id}`")
+        # 5. Sample Data (Conditional)
+        if self.settings.include_samples:
+            parts.append("\n## Sample Data")
+            samples = self.get_sample_data()
+            if samples:
+                for i, point in enumerate(samples):
+                    parts.append(f"\n### Sample {i + 1}")
+                    parts.append(f"- **ID**: `{point.id}`")
 
-                # Format Payload
-                payload = point.payload or {}
-                filtered_payload = {
-                    k: v
-                    for k, v in payload.items()
-                    if k not in self.settings.exclude_payload_keys
-                }
+                    # Format Payload
+                    payload = point.payload or {}
+                    filtered_payload = {
+                        k: v
+                        for k, v in payload.items()
+                        if k not in self.settings.exclude_payload_keys
+                    }
 
-                # Truncate long strings in payload
-                formatted_payload = {}
-                for k, v in filtered_payload.items():
-                    if isinstance(v, str) and len(v) > self.settings.sample_chars:
-                        formatted_payload[k] = v[: self.settings.sample_chars] + "..."
-                    elif isinstance(v, list):
-                        # Truncate list items if they are long strings
-                        truncated_list = []
-                        for item in v:
-                            if (
-                                isinstance(item, str)
-                                and len(item) > self.settings.sample_chars
-                            ):
-                                truncated_list.append(
-                                    item[: self.settings.sample_chars] + "..."
-                                )
-                            else:
-                                truncated_list.append(item)
-                        formatted_payload[k] = truncated_list
-                    else:
-                        formatted_payload[k] = v
+                    # Truncate long strings in payload
+                    formatted_payload = {}
+                    for k, v in filtered_payload.items():
+                        if isinstance(v, str) and len(v) > self.settings.sample_chars:
+                            formatted_payload[k] = (
+                                v[: self.settings.sample_chars] + "..."
+                            )
+                        elif isinstance(v, list):
+                            # Truncate list items if they are long strings
+                            truncated_list = []
+                            for item in v:
+                                if (
+                                    isinstance(item, str)
+                                    and len(item) > self.settings.sample_chars
+                                ):
+                                    truncated_list.append(
+                                        item[: self.settings.sample_chars] + "..."
+                                    )
+                                else:
+                                    truncated_list.append(item)
+                            formatted_payload[k] = truncated_list
+                        else:
+                            formatted_payload[k] = v
 
-                parts.append(
-                    f"- **Payload**: ```json\n{json.dumps(formatted_payload, indent=2, default=str)}\n```"
-                )
+                    parts.append(
+                        f"- **Payload**: ```json\n{json.dumps(formatted_payload, indent=2, default=str)}\n```"
+                    )
 
-                # Note on vectors
-                if self.settings.include_vector_stats:
-                    parts.append(f"- **Vectors**: Present (Hidden for brevity)")
-        else:
-            parts.append("\n*No sample data found.*")
+                    # Note on vectors
+                    if self.settings.include_vector_stats:
+                        parts.append(f"- **Vectors**: Present (Hidden for brevity)")
+            else:
+                parts.append("\n*No sample data found.*")
 
         return "\n".join(parts)
 
