@@ -76,7 +76,7 @@ def replace_underscores_dashes(text: str) -> str:
 
 def preprocess_texts(
     texts: str | list[str],
-    includes_pos: list[str] = ["PROPN", "NOUN", "VERB", "ADJ", "ADV"],
+    includes_pos: list[str] = ["PROPN", "NOUN", "VERB", "ADJ"],
 ) -> list[str]:
     # Download stopwords if not already downloaded
     try:
