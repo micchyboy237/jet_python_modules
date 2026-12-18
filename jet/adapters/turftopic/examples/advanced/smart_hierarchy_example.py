@@ -86,8 +86,8 @@ def smart_divide_node(
 
 def main():
     # Configuration
-    N_ROOT_TOPICS = 5
-    N_SUBTOPICS = 3
+    N_ROOT_TOPICS = 3
+    N_SUBTOPICS = 2
     MAX_DEPTH = 3
     MIN_DOCS_PER_NODE = 10
     MIN_TOPIC_STRENGTH = 0.05

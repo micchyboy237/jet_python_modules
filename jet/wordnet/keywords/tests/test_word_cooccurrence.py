@@ -39,6 +39,8 @@ class TestFindCooccurringWords:
         expected = [
             ("hills", "quick fox", 2),
             ("fox", "hills", 2),
+            ("fox", "quick", 2),
+            ("hills", "quick", 2),
             ("jumps", "quick", 2),
         ]
         result = find_cooccurring_words(documents, min_docs=2, ngram_range=(1, 2))

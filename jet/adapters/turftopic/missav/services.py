@@ -160,6 +160,15 @@ def get_missav_video_records_by_code(
     return [VideoRecord.from_qdrant_payload(row["payload"]) for row in rows]
 
 
+def get_missav_corpus_by_code(
+    code: list[str] | None = None,
+    limit: int | None = None,
+):
+    videos = get_missav_video_records_by_code(code, limit=limit)
+    corpus = [f"{v.title}\n{v.details or ''}".strip() for v in videos]
+    return corpus
+
+
 @overload
 def get_missav_videos_by_code(
     code: list[str] | None = None,

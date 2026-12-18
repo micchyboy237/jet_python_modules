@@ -1,73 +1,165 @@
-import re
+"""
+Optimized co-occurring n-gram finder.
+
+Key changes vs. the original:
+  - spaCy pipeline is loaded once with unused components disabled.
+  - Documents are processed in batches via nlp.pipe.
+  - Internally n-grams are tuples of tokens, not strings.
+  - Token rule matches the original regex: ASCII letters/digits only.
+  - Pairs are only built from n-grams that are frequent enough (df >= min_docs).
+  - The substring check runs once per surviving pair, after counting.
+"""
+
+from __future__ import annotations
+
 from collections import defaultdict
 from itertools import combinations
-from typing import Dict, List, Tuple
+from typing import Dict, Iterable, Iterator, List, Sequence, Set, Tuple
 
 import spacy
 
-nlp = spacy.load("en_core_web_sm")
+# Only the tagger is needed for POS tags.
+nlp = spacy.load("en_core_web_sm", disable=["ner", "parser", "lemmatizer"])
+
+ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ", "ADV"}
+
+Token = str
+Ngram = Tuple[Token, ...]  # internal representation
+NgramStr = str  # external representation
+
+
+# ---------------------------------------------------------------------------
+# Token / n-gram helpers
+# ---------------------------------------------------------------------------
+def _is_valid_token(tok) -> bool:
+    """Same rule as the old regex ^[a-zA-Z0-9]+$ (ASCII letters/digits only)."""
+    text = tok.text
+    return tok.pos_ in ALLOWED_POS and text.isascii() and text.isalnum()
 
 
 def generate_ngrams(
-    tokens: List[str], ngram_range: Tuple[int, int] = (1, 1)
-) -> List[str]:
-    """Generate n-grams from a list of tokens within the specified range."""
-    ngrams = []
-    for n in range(ngram_range[0], ngram_range[1] + 1):
-        for i in range(len(tokens) - n + 1):
-            ngram = " ".join(tokens[i : i + n])
-            ngrams.append(ngram)
+    tokens: Sequence[Token], ngram_range: Tuple[int, int] = (1, 1)
+) -> List[Ngram]:
+    """Generate n-grams as tuples of tokens within the specified range."""
+    lo, hi = ngram_range
+    if lo < 1 or hi < lo:
+        raise ValueError(f"invalid ngram_range: {ngram_range}")
+    ngrams: List[Ngram] = []
+    n_tokens = len(tokens)
+    for n in range(lo, hi + 1):
+        if n > n_tokens:
+            break
+        for i in range(n_tokens - n + 1):
+            ngrams.append(tuple(tokens[i : i + n]))
     return ngrams
 
 
-def tokenize_document(doc: str, ngram_range: Tuple[int, int] = (1, 1)) -> List[str]:
-    """Tokenize a document into lowercase alphabetic, numeric, or alphanumeric n-grams with specific POS tags."""
+def _iter_tokenized_docs(
+    documents: Iterable[str],
+    ngram_range: Tuple[int, int] = (1, 1),
+    batch_size: int = 64,
+) -> Iterator[Set[Ngram]]:
+    """Yield, for each document, the set of valid n-gram tuples."""
+    # `d or ""` turns None/empty docs into empty text instead of crashing.
+    for doc in nlp.pipe((d or "" for d in documents), batch_size=batch_size):
+        tokens: List[Token] = [tok.text.lower() for tok in doc if _is_valid_token(tok)]
+        yield set(generate_ngrams(tokens, ngram_range))
+
+
+def tokenize_document(
+    doc: str, ngram_range: Tuple[int, int] = (1, 1)
+) -> List[NgramStr]:
+    """Tokenize one document; return n-grams as space-joined strings."""
+    if not doc or not doc.strip():
+        return []
     spacy_doc = nlp(doc)
-    allowed_pos = {"NOUN", "PROPN", "VERB", "ADJ", "ADV"}
-    valid_token_pattern = re.compile(r"^[a-zA-Z0-9]+$")
-
-    # Get single tokens that match POS and pattern
-    tokens = [
-        token.text.lower()
-        for token in spacy_doc
-        if token.pos_ in allowed_pos and valid_token_pattern.match(token.text)
+    tokens: List[Token] = [
+        tok.text.lower() for tok in spacy_doc if _is_valid_token(tok)
     ]
-
-    # Generate n-grams from valid tokens
-    return generate_ngrams(tokens, ngram_range)
+    return [" ".join(g) for g in generate_ngrams(tokens, ngram_range)]
 
 
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+def _is_subspan(a: Ngram, b: Ngram) -> bool:
+    """True if one n-gram is a contiguous sub-span of the other."""
+    if len(a) > len(b):
+        a, b = b, a
+    la, lb = len(a), len(b)
+    if la == 0:
+        return True
+    for i in range(lb - la + 1):
+        if b[i : i + la] == a:
+            return True
+    return False
+
+
+def _sort_key(pair: Tuple[Ngram, Ngram, int]) -> Tuple[int, int, int, str, str]:
+    """Count desc, total tokens desc, longest n-gram desc, then alphabetical."""
+    a, b, count = pair
+    la, lb = len(a), len(b)
+    return (-count, -(la + lb), -max(la, lb), " ".join(a), " ".join(b))
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
 def find_cooccurring_words(
-    documents: List[str], min_docs: int = 2, ngram_range: Tuple[int, int] = (1, 1)
-) -> List[Tuple[str, str, int]]:
-    """Find co-occurring n-grams (words or phrases) across documents."""
-    pair_counts: Dict[Tuple[str, str], int] = defaultdict(int)
-    for i, doc in enumerate(documents):
-        ngrams = set(tokenize_document(doc, ngram_range))
-        for ngram1, ngram2 in combinations(sorted(ngrams), 2):
-            if ngram1 in ngram2.split() or ngram2 in ngram1.split():
-                continue
-            pair_counts[(ngram1, ngram2)] += 1
-    result = [
-        (ngram1, ngram2, count)
-        for (ngram1, ngram2), count in pair_counts.items()
-        if count >= min_docs
-    ]
-    # Sort by count (descending), then prioritize pairs with bigrams, then alphabetically
+    documents: Sequence[str],
+    min_docs: int = 2,
+    ngram_range: Tuple[int, int] = (1, 1),
+    batch_size: int = 64,
+    prune_subspans: bool = True,
+) -> List[Tuple[NgramStr, NgramStr, int]]:
+    """
+    Find n-gram pairs that co-occur in at least `min_docs` documents.
 
-    def sort_key(pair: Tuple[str, str, int]) -> Tuple[int, int, int, str, str]:
-        ngram1, ngram2, count = pair
-        # Count number of words in each n-gram (1 for unigram, 2 for bigram, etc.)
-        len_ngram1 = len(ngram1.split())
-        len_ngram2 = len(ngram2.split())
-        # Prioritize pairs with at least one bigram (max length), then alphabetically
-        return (
-            -count,
-            -(len_ngram1 + len_ngram2),
-            -max(len_ngram1, len_ngram2),
-            ngram1,
-            ngram2,
-        )
+    Pass 1: tokenize every doc once; record document frequency per n-gram.
+    Pass 2: keep only n-grams with df >= min_docs, then count pairs per doc.
+    Final : drop pairs below min_docs, drop sub-span pairs, sort.
+    """
+    if min_docs < 1:
+        raise ValueError("min_docs must be >= 1")
+    if not documents:
+        return []
 
-    sorted_result = sorted(result, key=sort_key)
-    return sorted_result
+    # ---- Pass 1: tokenize + document frequency ----------------------------
+    doc_ngrams: List[Set[Ngram]] = list(
+        _iter_tokenized_docs(documents, ngram_range, batch_size)
+    )
+
+    df: Dict[Ngram, int] = defaultdict(int)
+    for ngrams in doc_ngrams:
+        for g in ngrams:
+            df[g] += 1
+
+    frequent: Set[Ngram] = {g for g, c in df.items() if c >= min_docs}
+
+    # ---- Pass 2: count pairs (no sub-span check here) ---------------------
+    pair_counts: Dict[Tuple[Ngram, Ngram], int] = defaultdict(int)
+    for ngrams in doc_ngrams:
+        survivors = sorted(g for g in ngrams if g in frequent)
+        if len(survivors) < 2:
+            continue
+        for a, b in combinations(survivors, 2):
+            pair_counts[(a, b)] += 1
+
+    # ---- Filter (cheap check first), then sub-span check once per pair ----
+    results: List[Tuple[Ngram, Ngram, int]] = []
+    for (a, b), c in pair_counts.items():
+        if c < min_docs:
+            continue
+        if prune_subspans and _is_subspan(a, b):
+            continue
+        results.append((a, b, c))
+
+    results.sort(key=_sort_key)
+    return [(" ".join(a), " ".join(b), c) for a, b, c in results]
+
+
+__all__ = [
+    "generate_ngrams",
+    "tokenize_document",
+    "find_cooccurring_words",
+]

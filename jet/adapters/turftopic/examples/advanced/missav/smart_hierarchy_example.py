@@ -225,8 +225,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--n-subtopics",
         type=int,
-        default=3,
-        help="Number of subtopics to create per division (default: 3)",
+        default=2,
+        help="Number of subtopics to create per division (default: 2)",
     )
     parser.add_argument(
         "--max-depth",
