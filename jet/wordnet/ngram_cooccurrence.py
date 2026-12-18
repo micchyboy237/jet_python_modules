@@ -5,7 +5,7 @@ Key changes vs. the original:
   - spaCy pipeline is loaded once with unused components disabled.
   - Documents are processed in batches via nlp.pipe.
   - Internally n-grams are tuples of tokens, not strings.
-  - Token rule matches the original regex: ASCII letters/digits only.
+  - Token rule: ASCII letters only, may contain dashes between letters.
   - Pairs are only built from n-grams that are frequent enough (df >= min_docs).
   - The substring check runs once per surviving pair, after counting.
   - ENHANCED: Supports finding co-occurrences of up to n n-grams per document.
@@ -14,6 +14,7 @@ Key changes vs. the original:
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from itertools import combinations
 from typing import (
@@ -34,8 +35,13 @@ import spacy
 # Only the tagger is needed for POS tags.
 nlp = spacy.load("en_core_web_sm", disable=["ner", "parser", "lemmatizer"])
 
-# UPDATED: Removed ADV from allowed POS tags
 ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ"}
+
+# Regex for valid tokens: ASCII letters only, may have dashes between letters
+# Examples: "hello", "well-known", "state-of-the-art"
+# Invalid: "hello123", "hello@", "-hello", "hello-", "hello--world"
+TOKEN_PATTERN = r"^[a-zA-Z]+(?:-[a-zA-Z]+)*$"
+TOKEN_REGEX = re.compile(TOKEN_PATTERN)
 
 Token = str
 Ngram = Tuple[Token, ...]  # internal representation
@@ -68,9 +74,30 @@ class CooccurrenceResult(TypedDict):
 # Token / n-gram helpers
 # ---------------------------------------------------------------------------
 def _is_valid_token(tok) -> bool:
-    """Same rule as the old regex ^[a-zA-Z0-9]+$ (ASCII letters/digits only)."""
+    """
+    Check if token is valid.
+
+    Rules:
+    - Must have allowed POS tag (NOUN, PROPN, VERB, ADJ)
+    - Must match regex: ASCII letters only, may have dashes between letters
+    - Examples: "hello", "well-known", "state-of-the-art"
+    - Invalid: "hello123", "hello@", "-hello", "hello-", "hello--world"
+    """
     text = tok.text
-    return tok.pos_ in ALLOWED_POS and text.isascii() and text.isalnum()
+
+    # First check POS
+    if tok.pos_ not in ALLOWED_POS:
+        return False
+
+    # Then check the token format using regex
+    # The regex ensures:
+    # - Starts with one or more ASCII letters
+    # - Optionally followed by groups of (dash + one or more ASCII letters)
+    # - No numbers, no special chars, no leading/trailing/consecutive dashes
+    if TOKEN_REGEX.fullmatch(text):
+        return True
+
+    return False
 
 
 def generate_ngrams(
