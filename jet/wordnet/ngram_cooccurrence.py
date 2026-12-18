@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import defaultdict
 from itertools import combinations
 from typing import (
+    Any,
     Dict,
     Iterable,
     Iterator,
@@ -33,7 +34,8 @@ import spacy
 # Only the tagger is needed for POS tags.
 nlp = spacy.load("en_core_web_sm", disable=["ner", "parser", "lemmatizer"])
 
-ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ", "ADV"}
+# UPDATED: Removed ADV from allowed POS tags
+ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ"}
 
 Token = str
 Ngram = Tuple[Token, ...]  # internal representation
@@ -59,7 +61,7 @@ class CooccurrenceResult(TypedDict):
     """Complete result for a co-occurrence analysis."""
 
     items: List[CooccurrenceItem]
-    metadata: Dict[str, any]
+    metadata: Dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +194,6 @@ def find_cooccurring_ngrams(
     )
 
     doc_ngrams = [ngrams for ngrams, _ in doc_ngrams_with_idx]
-    doc_indices = [idx for _, idx in doc_ngrams_with_idx]
 
     df: Dict[Ngram, int] = defaultdict(int)
     for ngrams in doc_ngrams:
@@ -203,9 +204,8 @@ def find_cooccurring_ngrams(
 
     # ---- Pass 2: count multi-ngram co-occurrences -------------------------
     # For efficiency, we'll build up from pairs to larger groups
-    # First, count pairs as before
-    pair_counts: Dict[Tuple[Ngram, Ngram], int] = defaultdict(int)
-    pair_doc_ids: Dict[Tuple[Ngram, Ngram], Set[int]] = (
+    pair_counts: Dict[Tuple[Ngram, ...], int] = defaultdict(int)
+    pair_doc_ids: Dict[Tuple[Ngram, ...], Set[int]] = (
         defaultdict(set) if track_document_ids else None
     )
 
@@ -217,7 +217,7 @@ def find_cooccurring_ngrams(
         # Generate all combinations up to max_cooccurrence_size
         for size in range(2, min(max_cooccurrence_size + 1, len(survivors) + 1)):
             for combo in combinations(survivors, size):
-                # Use frozenset for consistent hashing regardless of order
+                # Use sorted tuple for consistent hashing regardless of order
                 combo_key = tuple(sorted(combo))
                 pair_counts[combo_key] += 1
                 if track_document_ids and pair_doc_ids is not None:

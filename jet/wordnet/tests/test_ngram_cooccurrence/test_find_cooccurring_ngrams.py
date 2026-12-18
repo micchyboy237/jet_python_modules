@@ -43,10 +43,10 @@ class TestFindCooccurringNgrams:
         triplets = [r for r in results if len(r["ngrams"]) == 3]
         assert len(triplets) > 0
 
-    def test_quadruplets(self, documents_for_cooccurrence):
+    def test_quadruplets(self, documents_for_quadruplets):
         """Test quadruplet co-occurrence (max_cooccurrence_size=4)."""
         results = find_cooccurring_ngrams(
-            documents_for_cooccurrence,
+            documents_for_quadruplets,
             min_docs=2,
             ngram_range=(1, 1),
             max_cooccurrence_size=4,
@@ -56,7 +56,9 @@ class TestFindCooccurringNgrams:
 
         # Should have some quadruplets
         quadruplets = [r for r in results if len(r["ngrams"]) == 4]
-        assert len(quadruplets) > 0
+        assert len(quadruplets) > 0, (
+            f"Expected quadruplets but got none. Results: {results}"
+        )
 
     def test_max_cooccurrence_size_validation(self):
         """Test validation of max_cooccurrence_size parameter."""
@@ -125,7 +127,7 @@ class TestFindCooccurringNgrams:
 
     def test_total_tokens_calculation(self):
         """Test correct calculation of total_tokens."""
-        docs = ["hello world test"]
+        docs = ["dogs cats birds"]
         results = find_cooccurring_ngrams(
             docs, min_docs=1, ngram_range=(1, 1), max_cooccurrence_size=2
         )
@@ -136,7 +138,7 @@ class TestFindCooccurringNgrams:
 
     def test_max_ngram_length_calculation(self):
         """Test correct calculation of max_ngram_length."""
-        docs = ["hello beautiful world"]
+        docs = ["big dogs small cats"]
         results = find_cooccurring_ngrams(
             docs, min_docs=1, ngram_range=(1, 2), max_cooccurrence_size=2
         )
@@ -162,7 +164,7 @@ class TestFindCooccurringNgrams:
 
     def test_prune_subspans_multi(self):
         """Test subspan pruning with multiple n-grams."""
-        docs = ["hello world test", "hello world foo", "hello world bar"]
+        docs = ["big dogs small cats", "big dogs fast birds", "big dogs quick rabbits"]
 
         results_with_pruning = find_cooccurring_ngrams(
             docs,
@@ -231,10 +233,10 @@ class TestFindCooccurringNgrams:
         for item in enhanced_results:
             assert len(item["ngrams"]) == 2
 
-    def test_large_max_cooccurrence(self, documents_for_cooccurrence):
+    def test_large_max_cooccurrence(self, documents_for_quadruplets):
         """Test with large max_cooccurrence_size."""
         results = find_cooccurring_ngrams(
-            documents_for_cooccurrence,
+            documents_for_quadruplets,
             min_docs=2,
             max_cooccurrence_size=10,  # Larger than available n-grams
             ngram_range=(1, 1),

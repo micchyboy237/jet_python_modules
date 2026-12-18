@@ -7,13 +7,18 @@ import pytest
 
 @pytest.fixture
 def sample_documents() -> List[str]:
-    """Provide sample documents for testing."""
+    """Provide sample documents for testing.
+
+    Note: With POS filter (NOUN, PROPN, VERB, ADJ only),
+    words like 'the', 'quick' (ADV), 'over' (ADP) are filtered out.
+    We use content words that will pass the filter.
+    """
     return [
-        "The quick brown fox jumps over the lazy dog",
-        "A quick brown dog runs through the park",
-        "The lazy fox sleeps under the tree",
-        "Quick brown animals play in the park",
-        "The dog and fox are quick and brown",
+        "dogs cats run play park",
+        "cats dogs jump through garden",
+        "lazy dogs sleep under trees",
+        "fast animals play in gardens",
+        "dogs and cats are fast brown",
     ]
 
 
@@ -26,7 +31,7 @@ def empty_documents() -> List[str]:
 @pytest.fixture
 def single_document() -> List[str]:
     """Provide single document."""
-    return ["The quick brown fox jumps"]
+    return ["dogs cats run jump"]
 
 
 @pytest.fixture
@@ -41,13 +46,27 @@ def documents_with_special_chars() -> List[str]:
 
 @pytest.fixture
 def documents_for_cooccurrence() -> List[str]:
-    """Provide documents specifically designed for co-occurrence testing."""
+    """Provide documents specifically designed for co-occurrence testing.
+
+    All words are chosen to pass NOUN/PROPN/VERB/ADJ filter.
+    """
     return [
-        "apple banana cherry",
-        "apple banana date",
-        "apple cherry date",
-        "banana cherry date",
         "apple banana cherry date",
+        "apple banana cherry elderberry",
+        "apple banana date elderberry",
+        "apple cherry date elderberry",
+        "banana cherry date elderberry",
+    ]
+
+
+@pytest.fixture
+def documents_for_quadruplets() -> List[str]:
+    """Provide documents with 4+ co-occurring n-grams for quadruplet testing."""
+    return [
+        "apple banana cherry date elderberry",
+        "apple banana cherry date fig",
+        "apple banana cherry date grape",
+        "apple banana cherry date honeydew",
     ]
 
 
