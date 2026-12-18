@@ -223,7 +223,7 @@ def run_chat_stream(
             prev_total = 0
             for i, msg in enumerate(current_messages):
                 # Count the conversation up to this message, then subtract the previous total
-                running_total = count_tokens(current_messages[: i + 1])
+                running_total = count_tokens(current_messages[: i + 1], model=model)
                 msg_tokens = running_total - prev_total
                 prev_total = running_total
                 role = msg.get("role", "unknown")
@@ -411,7 +411,7 @@ async def run_chat_stream_async(
             prev_total = 0
             for i, msg in enumerate(current_messages):
                 # Count the conversation up to this message, then subtract the previous total
-                running_total = count_tokens(current_messages[: i + 1])
+                running_total = count_tokens(current_messages[: i + 1], model=model)
                 msg_tokens = running_total - prev_total
                 prev_total = running_total
                 role = msg.get("role", "unknown")
@@ -551,7 +551,7 @@ def run_generate_stream(
 
     # Log prompt token count before .create call
     try:
-        prompt_tokens = count_tokens(prompt)
+        prompt_tokens = count_tokens(prompt, model=model)
         console.print(f"[dim]🔢 Prompt Tokens: {prompt_tokens}[/dim]")
     except Exception as e:
         console.print(f"[yellow]⚠️ Could not count prompt tokens: {e}[/yellow]")
@@ -648,7 +648,7 @@ async def run_generate_stream_async(
 
     # Log prompt token count before .create call
     try:
-        prompt_tokens = count_tokens(prompt)
+        prompt_tokens = count_tokens(prompt, model=model)
         console.print(f"[dim]🔢 Prompt Tokens: {prompt_tokens}[/dim]")
     except Exception as e:
         console.print(f"[yellow]⚠️ Could not count prompt tokens: {e}[/yellow]")
