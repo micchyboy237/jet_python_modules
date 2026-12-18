@@ -1,7 +1,7 @@
 """Tests for tokenize_document function."""
 
 import pytest
-from jet.wordnet.ngram_cooccurrence import tokenize_document
+from jet.wordnet.word_cooccurrence import tokenize_document
 
 
 class TestTokenizeDocument:

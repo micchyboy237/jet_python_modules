@@ -1,15 +1,15 @@
-"""Tests for find_cooccurring_ngrams function (enhanced API)."""
+"""Tests for find_cooccurring_words function (enhanced API)."""
 
 import pytest
-from jet.wordnet.ngram_cooccurrence import find_cooccurring_ngrams
+from jet.wordnet.word_cooccurrence import find_cooccurring_words
 
 
 class TestFindCooccurringNgrams:
-    """Test suite for find_cooccurring_ngrams function."""
+    """Test suite for find_cooccurring_words function."""
 
     def test_basic_pairs(self, documents_for_cooccurrence):
         """Test basic pair co-occurrence (max_cooccurrence_size=2)."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_cooccurrence,
             min_docs=2,
             ngram_range=(1, 1),
@@ -30,7 +30,7 @@ class TestFindCooccurringNgrams:
 
     def test_triplets(self, documents_for_cooccurrence):
         """Test triplet co-occurrence (max_cooccurrence_size=3)."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_cooccurrence,
             min_docs=2,
             ngram_range=(1, 1),
@@ -45,7 +45,7 @@ class TestFindCooccurringNgrams:
 
     def test_quadruplets(self, documents_for_quadruplets):
         """Test quadruplet co-occurrence (max_cooccurrence_size=4)."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_quadruplets,
             min_docs=2,
             ngram_range=(1, 1),
@@ -63,18 +63,18 @@ class TestFindCooccurringNgrams:
     def test_max_cooccurrence_size_validation(self):
         """Test validation of max_cooccurrence_size parameter."""
         with pytest.raises(ValueError, match="max_cooccurrence_size must be >= 2"):
-            find_cooccurring_ngrams(["test"], max_cooccurrence_size=1)
+            find_cooccurring_words(["test"], max_cooccurrence_size=1)
 
     def test_empty_documents(self, empty_documents):
         """Test with empty document list."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             empty_documents, min_docs=1, max_cooccurrence_size=2
         )
         assert results == []
 
     def test_return_type_structure(self, sample_documents):
         """Test that return type matches CooccurrenceItem TypedDict."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             sample_documents, min_docs=2, max_cooccurrence_size=2
         )
 
@@ -98,7 +98,7 @@ class TestFindCooccurringNgrams:
 
     def test_track_document_ids_enabled(self, documents_for_cooccurrence):
         """Test tracking of document IDs."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_cooccurrence,
             min_docs=2,
             max_cooccurrence_size=2,
@@ -115,7 +115,7 @@ class TestFindCooccurringNgrams:
 
     def test_track_document_ids_disabled(self, sample_documents):
         """Test with document ID tracking disabled."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             sample_documents,
             min_docs=2,
             max_cooccurrence_size=2,
@@ -128,7 +128,7 @@ class TestFindCooccurringNgrams:
     def test_total_tokens_calculation(self):
         """Test correct calculation of total_tokens."""
         docs = ["dogs cats birds"]
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             docs, min_docs=1, ngram_range=(1, 1), max_cooccurrence_size=2
         )
 
@@ -139,7 +139,7 @@ class TestFindCooccurringNgrams:
     def test_max_ngram_length_calculation(self):
         """Test correct calculation of max_ngram_length."""
         docs = ["big dogs small cats"]
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             docs, min_docs=1, ngram_range=(1, 2), max_cooccurrence_size=2
         )
 
@@ -149,7 +149,7 @@ class TestFindCooccurringNgrams:
 
     def test_sorting_order(self, documents_for_cooccurrence):
         """Test that results are properly sorted."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_cooccurrence, min_docs=2, max_cooccurrence_size=2
         )
 
@@ -166,7 +166,7 @@ class TestFindCooccurringNgrams:
         """Test subspan pruning with multiple n-grams."""
         docs = ["big dogs small cats", "big dogs fast birds", "big dogs quick rabbits"]
 
-        results_with_pruning = find_cooccurring_ngrams(
+        results_with_pruning = find_cooccurring_words(
             docs,
             min_docs=2,
             ngram_range=(1, 2),
@@ -174,7 +174,7 @@ class TestFindCooccurringNgrams:
             prune_subspans=True,
         )
 
-        results_without_pruning = find_cooccurring_ngrams(
+        results_without_pruning = find_cooccurring_words(
             docs,
             min_docs=2,
             ngram_range=(1, 2),
@@ -187,7 +187,7 @@ class TestFindCooccurringNgrams:
 
     def test_mixed_ngram_sizes(self, sample_documents):
         """Test with mixed n-gram sizes."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             sample_documents, min_docs=2, ngram_range=(1, 2), max_cooccurrence_size=2
         )
 
@@ -213,7 +213,7 @@ class TestFindCooccurringNgrams:
 
     def test_high_min_docs(self, documents_for_cooccurrence):
         """Test with high min_docs threshold."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_cooccurrence, min_docs=10, max_cooccurrence_size=2
         )
 
@@ -222,7 +222,7 @@ class TestFindCooccurringNgrams:
 
     def test_backward_compatibility_with_pairs(self, sample_documents):
         """Test that max_cooccurrence_size=2 behaves like legacy function."""
-        enhanced_results = find_cooccurring_ngrams(
+        enhanced_results = find_cooccurring_words(
             sample_documents,
             min_docs=2,
             max_cooccurrence_size=2,
@@ -235,7 +235,7 @@ class TestFindCooccurringNgrams:
 
     def test_large_max_cooccurrence(self, documents_for_quadruplets):
         """Test with large max_cooccurrence_size."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_quadruplets,
             min_docs=2,
             max_cooccurrence_size=10,  # Larger than available n-grams
@@ -247,7 +247,7 @@ class TestFindCooccurringNgrams:
 
     def test_ngram_range_bigrams_only(self, sample_documents):
         """Test with bigrams only."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             sample_documents, min_docs=2, ngram_range=(2, 2), max_cooccurrence_size=2
         )
 
@@ -260,7 +260,7 @@ class TestFindCooccurringNgrams:
 
     def test_document_ids_are_sorted(self, documents_for_cooccurrence):
         """Test that document IDs are sorted."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             documents_for_cooccurrence,
             min_docs=2,
             max_cooccurrence_size=2,
@@ -273,7 +273,7 @@ class TestFindCooccurringNgrams:
 
     def test_no_duplicate_ngrams_in_item(self, sample_documents):
         """Test that no item contains duplicate n-grams."""
-        results = find_cooccurring_ngrams(
+        results = find_cooccurring_words(
             sample_documents, min_docs=2, max_cooccurrence_size=3
         )
 

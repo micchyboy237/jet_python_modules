@@ -1,6 +1,6 @@
 """Tests for _is_subspan helper function."""
 
-from jet.wordnet.ngram_cooccurrence import _is_subspan
+from jet.wordnet.word_cooccurrence import _is_subspan
 
 
 class TestIsSubspan:

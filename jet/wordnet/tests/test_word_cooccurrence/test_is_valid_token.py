@@ -2,7 +2,7 @@
 
 from unittest.mock import Mock
 
-from jet.wordnet.ngram_cooccurrence import _is_valid_token
+from jet.wordnet.word_cooccurrence import _is_valid_token
 
 
 class TestIsValidToken:

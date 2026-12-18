@@ -1,7 +1,7 @@
 """Tests for generate_ngrams function."""
 
 import pytest
-from jet.wordnet.ngram_cooccurrence import generate_ngrams
+from jet.wordnet.word_cooccurrence import generate_ngrams
 
 
 class TestGenerateNgrams:

@@ -26,7 +26,7 @@ pytest tests/ -v
 pytest tests/test_generate_ngrams.py
 
 # Run with coverage
-pytest tests/ --cov=jet.wordnet.ngram_cooccurrence
+pytest tests/ --cov=jet.wordnet.word_cooccurrence
 
 # Run specific test class
 pytest tests/test_generate_ngrams.py::TestGenerateNgrams
