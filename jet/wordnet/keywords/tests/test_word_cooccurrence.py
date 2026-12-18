@@ -1,4 +1,3 @@
-import pytest
 from jet.wordnet.word_cooccurrence import find_cooccurring_words, tokenize_document
 
 
@@ -24,14 +23,10 @@ class TestFindCooccurringWords:
         documents = [
             "The quick fox jumps over hills",
             "The fox runs fast on hills",
-            "A quick dog jumps high"
+            "A quick dog jumps high",
         ]
-        expected = [
-            ("fox", "hills", 2),
-            ("jumps", "quick", 2)
-        ]
-        result = find_cooccurring_words(
-            documents, min_docs=2, ngram_range=(1, 1))
+        expected = [("fox", "hills", 2), ("jumps", "quick", 2)]
+        result = find_cooccurring_words(documents, min_docs=2, ngram_range=(1, 1))
         assert result == expected
 
     def test_ngrams_cooccurring_in_multiple_documents(self):
@@ -39,27 +34,21 @@ class TestFindCooccurringWords:
         documents = [
             "The quick fox jumps over hills",
             "The quick fox runs fast on hills",
-            "A quick dog jumps high"
+            "A quick dog jumps high",
         ]
         expected = [
-            ("quick fox", "hills", 2),
+            ("hills", "quick fox", 2),
             ("fox", "hills", 2),
-            ("jumps", "quick", 2)
+            ("jumps", "quick", 2),
         ]
-        result = find_cooccurring_words(
-            documents, min_docs=2, ngram_range=(1, 2))
+        result = find_cooccurring_words(documents, min_docs=2, ngram_range=(1, 2))
         assert result == expected
 
     def test_no_pairs_meet_min_docs_threshold(self):
         """Given documents with no frequent pairs, when finding co-occurrences, then return empty list."""
-        documents = [
-            "The quick fox jumps",
-            "The slow dog runs",
-            "Fast cat sleeps"
-        ]
+        documents = ["The quick fox jumps", "The slow dog runs", "Fast cat sleeps"]
         expected = []
-        result = find_cooccurring_words(
-            documents, min_docs=3, ngram_range=(1, 2))
+        result = find_cooccurring_words(documents, min_docs=3, ngram_range=(1, 2))
         assert result == expected
 
     def test_empty_documents_list(self):
@@ -73,6 +62,5 @@ class TestFindCooccurringWords:
         """Given a single document, when finding co-occurrences with min_docs=2, then return empty list."""
         documents = ["The quick fox jumps"]
         expected = []
-        result = find_cooccurring_words(
-            documents, min_docs=2, ngram_range=(1, 2))
+        result = find_cooccurring_words(documents, min_docs=2, ngram_range=(1, 2))
         assert result == expected
