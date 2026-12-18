@@ -35,10 +35,10 @@ class TestIsValidToken:
         token = self._create_mock_token("quick", "ADJ")
         assert _is_valid_token(token) is True
 
-    def test_valid_adverb(self):
-        """Test valid adverb token."""
+    def test_invalid_pos_adverb(self):
+        """Test that adverb is now rejected (removed from allowed POS)."""
         token = self._create_mock_token("quickly", "ADV")
-        assert _is_valid_token(token) is True
+        assert _is_valid_token(token) is False
 
     def test_invalid_pos_det(self):
         """Test invalid POS tag (determiner)."""
@@ -99,9 +99,18 @@ class TestIsValidToken:
         assert isinstance(result, bool)
 
     def test_allowed_pos_set_complete(self):
-        """Test that all allowed POS tags work."""
-        allowed_pos = {"NOUN", "PROPN", "VERB", "ADJ", "ADV"}
+        """Test that all currently allowed POS tags work."""
+        # UPDATED: Removed ADV from the set
+        allowed_pos = {"NOUN", "PROPN", "VERB", "ADJ"}
 
         for pos in allowed_pos:
             token = self._create_mock_token("test", pos)
             assert _is_valid_token(token) is True, f"POS {pos} should be allowed"
+
+    def test_disallowed_pos_tags(self):
+        """Test that previously allowed but now disallowed POS tags are rejected."""
+        disallowed_pos = {"ADV", "DET", "ADP", "PRON", "AUX"}
+
+        for pos in disallowed_pos:
+            token = self._create_mock_token("test", pos)
+            assert _is_valid_token(token) is False, f"POS {pos} should be disallowed"

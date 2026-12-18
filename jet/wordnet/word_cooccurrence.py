@@ -21,7 +21,7 @@ import spacy
 # Only the tagger is needed for POS tags.
 nlp = spacy.load("en_core_web_sm", disable=["ner", "parser", "lemmatizer"])
 
-ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ", "ADV"}
+ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ"}
 
 Token = str
 Ngram = Tuple[Token, ...]  # internal representation
