@@ -96,6 +96,7 @@ def count_ngrams(
     max_words: Optional[int] = None,
     from_start: bool = False,
     case_sensitive: bool = False,
+    include_percentage: bool = False,
 ):
     """
     Count n-grams by text occurrence (each n-gram counted once per text).
@@ -107,9 +108,11 @@ def count_ngrams(
         max_words: Maximum number of words in n-grams
         from_start: If True, only extract n-grams from the start of each line
         case_sensitive: If False, convert texts to lowercase
+        include_percentage: If True, return dict with 'count' and 'percentage' keys
 
     Returns:
-        Dictionary mapping n-grams to their text occurrence count
+        If include_percentage=False: Dictionary mapping n-grams to their text occurrence count
+        If include_percentage=True: Dictionary mapping n-grams to dict with 'count' and 'percentage'
     """
     if isinstance(texts, str):
         texts = [texts]
@@ -122,18 +125,20 @@ def count_ngrams(
     if not texts or all(not text.strip() for text in texts):
         return {}
 
+    # Filter out empty texts for counting total docs
+    valid_texts = [text for text in texts if text.strip()]
+    total_docs = len(valid_texts)
+
+    if total_docs == 0:
+        return {}
+
     if not max_words:
-        max_words = max(
-            (count_words(text) for text in texts if text.strip()), default=1
-        )
+        max_words = max((count_words(text) for text in valid_texts), default=1)
 
     # Count n-grams by text occurrence (unique per text)
     ngram_text_counter: Counter = Counter()
 
-    for text in texts:
-        if not text.strip():
-            continue
-
+    for text in valid_texts:
         if from_start:
             lines = separate_ngram_lines([text])
             for line in lines:
@@ -151,12 +156,22 @@ def count_ngrams(
             )
             ngram_text_counter.update(unique_text_ngrams)
 
-    ngrams_dict = {
-        ngram: count
-        for ngram, count in ngram_text_counter.items()
-        if not min_count or count >= min_count
-    }
-    return dict(sorted(ngrams_dict.items(), key=lambda x: x[1], reverse=True))
+    if include_percentage:
+        ngrams_dict = {
+            ngram: {"count": count, "percentage": round((count / total_docs) * 100, 2)}
+            for ngram, count in ngram_text_counter.items()
+            if not min_count or count >= min_count
+        }
+        return dict(
+            sorted(ngrams_dict.items(), key=lambda x: x[1]["count"], reverse=True)
+        )
+    else:
+        ngrams_dict = {
+            ngram: count
+            for ngram, count in ngram_text_counter.items()
+            if not min_count or count >= min_count
+        }
+        return dict(sorted(ngrams_dict.items(), key=lambda x: x[1], reverse=True))
 
 
 def get_most_common_ngrams(
@@ -164,24 +179,59 @@ def get_most_common_ngrams(
     min_words: int = 1,
     min_count: int = 2,
     max_words: Optional[int] = None,
-) -> dict[str, int]:
+    include_percentage: bool = False,
+) -> Union[dict[str, int], dict[str, dict]]:
+    """
+    Get most common n-grams filtered by stopwords.
+
+    Args:
+        texts: Input text(s)
+        min_words: Minimum number of words in n-grams
+        min_count: Minimum frequency threshold (number of texts containing the n-gram)
+        max_words: Maximum number of words in n-grams
+        include_percentage: If True, include percentage of document occurrence
+
+    Returns:
+        Dictionary of n-grams with counts (and optionally percentages)
+    """
     if isinstance(texts, str):
         texts = [texts]
     texts = [text.lower() for text in texts if text.strip()]
     if not texts:
         return {}
-    ngrams_dict = count_ngrams(
-        texts, min_words=min_words, min_count=min_count, max_words=max_words
+
+    ngrams_result = count_ngrams(
+        texts,
+        min_words=min_words,
+        min_count=min_count,
+        max_words=max_words,
+        include_percentage=include_percentage,
     )
+
+    if not ngrams_result:
+        return {}
+
     stopwords = StopWords()
     filtered_ngrams = {}
-    for ngram, count in ngrams_dict.items():
+
+    for ngram, value in ngrams_result.items():
+        # Handle both old format (int) and new format (dict)
+        if include_percentage:
+            count = value["count"]
+        else:
+            count = value
+
         ngram_words = get_words(ngram)
         start = ngram_words[0]
         end = ngram_words[-1]
         if start in stopwords.english_stop_words or end in stopwords.english_stop_words:
             continue
-        filtered_ngrams[ngram] = count
+
+        if include_percentage:
+            filtered_ngrams[ngram] = value
+        else:
+            filtered_ngrams[ngram] = count
+
     return filtered_ngrams
 
 
@@ -190,7 +240,8 @@ def count_ngrams_with_texts(
     min_words: int = 1,
     min_count: int = 2,
     max_words: Optional[int] = None,
-) -> List[Dict[str, Union[str, int, List[int]]]]:
+    include_percentage: bool = False,
+) -> List[Dict[str, Union[str, int, float, List[int]]]]:
     """
     Count n-grams in texts and track their occurrences with text indices.
 
@@ -199,9 +250,11 @@ def count_ngrams_with_texts(
         min_words: Minimum number of words in n-grams.
         min_count: Minimum frequency threshold for n-grams.
         max_words: Maximum number of words in n-grams (optional).
+        include_percentage: If True, include percentage of document occurrence.
 
     Returns:
-        List of dictionaries containing n-gram, word count, frequency, and sorted text indices,
+        List of dictionaries containing n-gram, word count, frequency, text count,
+        percentage (if requested), and sorted text indices,
         sorted by number of texts (descending), count (descending), and n-gram (alphabetically).
     """
     logger.debug(
@@ -212,14 +265,18 @@ def count_ngrams_with_texts(
         logger.debug("No valid texts provided")
         return []
 
+    # Filter valid texts
+    valid_texts = [(idx, text) for idx, text in enumerate(texts) if text.strip()]
+    total_docs = len(valid_texts)
+
+    if total_docs == 0:
+        return []
+
     ngrams_dict: Dict[str, Dict[str, Union[int, Set[int]]]] = defaultdict(
         lambda: {"count": 0, "texts": set()}
     )
 
-    for text_idx, text in enumerate(tqdm(texts, desc="Processing texts")):
-        if not text.strip():
-            logger.debug(f"Skipping empty text at index {text_idx}")
-            continue
+    for text_idx, text in tqdm(valid_texts, desc="Processing texts"):
         # Use extract_ngrams for consistent n-gram generation
         ngrams = extract_ngrams(text.lower(), min_words=min_words, max_words=max_words)
         logger.debug(
@@ -230,18 +287,23 @@ def count_ngrams_with_texts(
             ngrams_dict[ngram]["count"] += 1
             ngrams_dict[ngram]["texts"].add(text_idx)
 
-    result = [
-        {
+    result = []
+    for ngram, data in ngrams_dict.items():
+        if data["count"] < min_count:
+            continue
+
+        entry = {
             "ngram": ngram,
             "n": count_words(ngram),
             "count": data["count"],
-            # Sort for deterministic output
             "texts_count": len(data["texts"]),
             "texts": sorted(list(data["texts"])),
         }
-        for ngram, data in ngrams_dict.items()
-        if data["count"] >= min_count
-    ]
+
+        if include_percentage:
+            entry["percentage"] = round((len(data["texts"]) / total_docs) * 100, 2)
+
+        result.append(entry)
 
     # Sort by length of texts (descending), count (descending), and n-gram (alphabetically)
     result = sorted(result, key=lambda x: (-x["texts_count"], -x["count"], x["ngram"]))
@@ -442,7 +504,8 @@ def get_ngrams_by_range(
     count: Optional[Union[int, Tuple[int, int]]] = None,
     max_words: int = 1,
     show_count: bool = False,
-) -> Union[List[str], List[Dict[str, int]]]:
+    include_percentage: bool = False,
+) -> Union[List[str], List[Dict[str, Union[str, int, float]]]]:
     """
     Get n-grams filtered by their text occurrence count.
 
@@ -452,19 +515,25 @@ def get_ngrams_by_range(
         count: Filter by minimum count or count range (number of texts containing the n-gram)
         max_words: Maximum number of words in n-grams
         show_count: If True, return dictionaries with count information
+        include_percentage: If True and show_count=True, include percentage of document occurrence
 
     Returns:
-        List of n-grams or list of dictionaries with n-gram and count
+        List of n-grams or list of dictionaries with n-gram, count, and optionally percentage
     """
     if isinstance(texts, str):
         texts = [texts]
 
+    # Filter valid texts
+    valid_texts = [text for text in texts if text.strip()]
+    total_docs = len(valid_texts)
+
+    if total_docs == 0:
+        return []
+
     # Count n-grams by text occurrence
     ngram_text_counter: Counter = Counter()
 
-    for text in texts:
-        if not text.strip():
-            continue
+    for text in valid_texts:
         unique_text_ngrams = _extract_unique_ngrams_per_text(
             text, min_words=min_words, max_words=max_words
         )
@@ -474,7 +543,10 @@ def get_ngrams_by_range(
 
     def add_result(ngram, n_count):
         if show_count:
-            results.append({"ngram": ngram, "n": count_words(ngram), "count": n_count})
+            result_dict = {"ngram": ngram, "n": count_words(ngram), "count": n_count}
+            if include_percentage:
+                result_dict["percentage"] = round((n_count / total_docs) * 100, 2)
+            results.append(result_dict)
         else:
             results.append((ngram, n_count))
 
@@ -585,7 +657,23 @@ def get_common_texts(
     min_count: int = 2,
     max_words: Optional[int] = None,
     includes_pos=["PROPN", "NOUN", "VERB", "ADJ"],
+    include_percentage: bool = False,
 ):
+    """
+    Get common texts based on POS-filtered n-grams.
+
+    Args:
+        texts: List of input texts
+        min_words: Minimum number of words in n-grams
+        min_count: Minimum frequency threshold (number of texts containing the n-gram)
+        max_words: Maximum number of words in n-grams
+        includes_pos: List of POS tags to include
+        include_percentage: If True, return dict with percentage info instead of just list
+
+    Returns:
+        If include_percentage=False: List of common n-grams
+        If include_percentage=True: Dict with n-grams as keys and percentage info as values
+    """
     tagger = POSTagger()
     # Update each text using tagger.filter_pos
     filtered_texts = []
@@ -596,9 +684,17 @@ def get_common_texts(
         filtered_texts.append(filtered_text)
 
     most_common_dict = get_most_common_ngrams(
-        filtered_texts, min_words=min_words, min_count=min_count, max_words=max_words
+        filtered_texts,
+        min_words=min_words,
+        min_count=min_count,
+        max_words=max_words,
+        include_percentage=include_percentage,
     )
-    return list(most_common_dict.keys())
+
+    if include_percentage:
+        return most_common_dict
+    else:
+        return list(most_common_dict.keys())
 
 
 def _get_doc_ngram_set(
@@ -631,6 +727,7 @@ def score_documents_by_ngrams(
     ngrams: Optional[List[str]] = None,
     min_score: float = 0.0,
     min_shared_ngrams: int = 1,
+    include_percentage: bool = False,
 ) -> List[Dict[str, Union[int, str, float]]]:
     """
     Score each document by how widely its n-grams are shared across documents.
@@ -648,14 +745,18 @@ def score_documents_by_ngrams(
       Default 0.0.
     - min_shared_ngrams: drop documents with fewer shared n-grams than this.
       Default 1 (drops documents that share nothing). Use 0 to keep all.
+    - include_percentage: If True, include percentage of documents containing each shared n-gram.
 
     Document counts are computed over all `texts`, so the thresholds never
     change anyone's score.
 
     Returns:
         List of {"index", "text", "score", "shared_ngrams"} sorted by score
-        (descending). Ties keep the original document order.
+        (descending). If include_percentage=True, also includes "shared_ngrams_details"
+        with n-gram, doc_count, and percentage. Ties keep the original document order.
     """
+    total_docs = len(texts)
+
     # Resolve what to score: user's n-grams or all n-grams in the size range
     targets: Optional[Set[str]] = None
     if ngrams:
@@ -712,9 +813,26 @@ def score_documents_by_ngrams(
             )
             continue
 
-        results.append(
-            {"index": idx, "text": text, "score": score, "shared_ngrams": len(shared)}
-        )
+        result_entry = {
+            "index": idx,
+            "text": text,
+            "score": score,
+            "shared_ngrams": len(shared),
+        }
+
+        if include_percentage:
+            # Add detailed info about shared n-grams with percentages
+            shared_details = [
+                {
+                    "ngram": g,
+                    "doc_count": doc_freq[g],
+                    "percentage": round((doc_freq[g] / total_docs) * 100, 2),
+                }
+                for g in shared
+            ]
+            result_entry["shared_ngrams_details"] = shared_details
+
+        results.append(result_entry)
         # logger.debug(
         #     f"Doc {idx}: score={score:.4f}, shared={len(shared)}/{len(ngrams_set)}"
         # )

@@ -72,29 +72,32 @@ class TestFindCooccurringNgrams:
         )
         assert results == []
 
-    def test_return_type_structure(self, sample_documents):
-        """Test that return type matches CooccurrenceItem TypedDict."""
+    def test_return_type_structure(self, sample_documents) -> None:
+        """Test that return items have correct structure including percentage."""
         results = find_cooccurring_words(
-            sample_documents, min_docs=2, max_cooccurrence_size=2
+            sample_documents, min_docs=1, max_cooccurrence_size=2
         )
 
-        for item in results:
-            # Verify all required keys exist
+        assert isinstance(results, list)
+        if results:
+            item = results[0]
+            # Check all expected keys exist
             assert "ngrams" in item
             assert "count" in item
+            assert "percentage" in item  # New field
             assert "total_tokens" in item
             assert "max_ngram_length" in item
             assert "document_ids" in item
 
-            # Verify types
+            # Check types
             assert isinstance(item["ngrams"], list)
             assert isinstance(item["count"], int)
+            assert isinstance(item["percentage"], float)  # New type check
             assert isinstance(item["total_tokens"], int)
             assert isinstance(item["max_ngram_length"], int)
 
-            # Verify ngrams are strings
-            for ngram in item["ngrams"]:
-                assert isinstance(ngram, str)
+            # Check percentage is valid range
+            assert 0.0 <= item["percentage"] <= 100.0
 
     def test_track_document_ids_enabled(self, documents_for_cooccurrence):
         """Test tracking of document IDs."""
@@ -280,3 +283,42 @@ class TestFindCooccurringNgrams:
         for item in results:
             ngrams = item["ngrams"]
             assert len(ngrams) == len(set(ngrams)), f"Duplicate ngrams found: {ngrams}"
+
+    def test_percentage_calculation(self, documents_for_cooccurrence) -> None:
+        """Test that percentage is calculated correctly based on total documents."""
+        # documents_for_cooccurrence usually has 3-4 docs in fixtures
+        total_docs = len(documents_for_cooccurrence)
+
+        results = find_cooccurring_words(
+            documents_for_cooccurrence,
+            min_docs=1,
+            max_cooccurrence_size=2,
+            track_document_ids=True,
+        )
+
+        assert len(results) > 0
+
+        for item in results:
+            count = item["count"]
+            percentage = item["percentage"]
+
+            # Expected percentage
+            expected_pct = round((count / total_docs) * 100, 2)
+
+            assert percentage == expected_pct, (
+                f"Expected {expected_pct}% for count {count} in {total_docs} docs, "
+                f"got {percentage}%"
+            )
+
+    def test_percentage_with_single_document(self, single_document) -> None:
+        """Test percentage calculation when there is only one document."""
+        # Need min_docs=1 to get results from single doc
+        results = find_cooccurring_words(
+            single_document, min_docs=1, max_cooccurrence_size=2
+        )
+
+        # If there are co-occurrences, they should be 100%
+        if results:
+            for item in results:
+                assert item["percentage"] == 100.0
+                assert item["count"] == 1

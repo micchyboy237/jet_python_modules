@@ -1,3 +1,4 @@
+# /Users/jethroestrada/Desktop/External_Projects/Jet_Projects/jet_python_modules/jet/wordnet/word_cooccurrence.py
 """
 Optimized co-occurring n-gram finder with enhanced multi-ngram support.
 
@@ -10,6 +11,7 @@ Key changes vs. the original:
   - The substring check runs once per surviving pair, after counting.
   - ENHANCED: Supports finding co-occurrences of up to n n-grams per document.
   - ENHANCED: Returns typed dicts with comprehensive information per item.
+  - ENHANCED: Includes percentage of document occurrence for each co-occurrence.
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ class CooccurrenceItem(TypedDict):
 
     ngrams: List[NgramStr]  # List of co-occurring n-grams
     count: int  # Number of documents where all n-grams co-occur
+    percentage: float  # Percentage of total documents containing this co-occurrence
     total_tokens: int  # Total number of tokens across all n-grams
     max_ngram_length: int  # Length of the longest n-gram
     document_ids: Optional[
@@ -206,7 +209,8 @@ def find_cooccurring_words(
         track_document_ids: Whether to track which documents contain each co-occurrence
 
     Returns:
-        List of CooccurrenceItem dicts, sorted by frequency and relevance
+        List of CooccurrenceItem dicts, sorted by frequency and relevance.
+        Each item includes the percentage of total documents containing the co-occurrence.
     """
     if min_docs < 1:
         raise ValueError("min_docs must be >= 1")
@@ -214,6 +218,8 @@ def find_cooccurring_words(
         raise ValueError("max_cooccurrence_size must be >= 2")
     if not documents:
         return []
+
+    total_docs = len(documents)
 
     # ---- Pass 1: tokenize + document frequency ----------------------------
     doc_ngrams_with_idx: List[Tuple[Set[Ngram], int]] = list(
@@ -268,9 +274,13 @@ def find_cooccurring_words(
         total_tokens = sum(len(ngram) for ngram in combo)
         max_ngram_length = max(len(ngram) for ngram in combo)
 
+        # Calculate percentage of document occurrence
+        percentage = round((count / total_docs) * 100, 2) if total_docs > 0 else 0.0
+
         item: CooccurrenceItem = {
             "ngrams": ngrams_str,
             "count": count,
+            "percentage": percentage,
             "total_tokens": total_tokens,
             "max_ngram_length": max_ngram_length,
             "document_ids": sorted(list(pair_doc_ids[combo]))
