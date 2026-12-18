@@ -31,13 +31,14 @@ from jet.adapters.turftopic.missav.types import (
     VideoRef,
     VisualizationFigures,
 )
+from jet.adapters.turftopic.vectorizers.entity_free import EntityFreeVectorizer
+from jet.transformers.object import make_serializable
 from jet.wordnet.keywords.helpers import preprocess_texts
 from jet.wordnet.n_grams import score_documents_by_ngrams
 from rich.console import Console
 from topicwizard.figures.documents import document_map
 from topicwizard.figures.topics import topic_barcharts, topic_map
 from turftopic import KeyNMF
-from turftopic.vectorizers.spacy import NounPhraseCountVectorizer
 
 console = Console()
 
@@ -73,12 +74,15 @@ def cluster_topics(
     """
     console.print("📄 Loading documents...")
     records = get_missav_video_records_by_code(code=[code])
+    records = make_serializable(records)
+
+    long_texts = [r["details"] or "" for r in records]
 
     truncated = truncate_texts(
-        [r["text"] for r in records],
+        long_texts,
         model=EMBED_MODEL,
-        max_tokens=128,
-        valid_sentences_only=False,
+        max_tokens=150,
+        strict_sentences=True,
     )
 
     if len(truncated) != len(records):
@@ -86,10 +90,10 @@ def cluster_topics(
             f"truncate_texts changed the item count: {len(records)} -> {len(truncated)}"
         )
 
+    texts = [f"{r['title']}\n\n{text}" for r, text in zip(records, truncated)]
+
     records_initial: List[VideoRecord] = [
-        {**record, "text": text}
-        for record, text in zip(records, truncated)
-        if text.strip()
+        {**record, "text": text} for record, text in zip(records, texts) if text.strip()
     ]
 
     corpus_initial = [r["text"] for r in records_initial]
@@ -129,8 +133,8 @@ def cluster_topics(
 
     corpus = [r["text"] for r in corpus_records]
 
-    console.print("Initializing NounPhraseCountVectorizer...")
-    vectorizer = NounPhraseCountVectorizer("en_core_web_sm", min_df=1)
+    console.print("Initializing EntityFreeVectorizer...")
+    vectorizer = EntityFreeVectorizer("en_core_web_sm")
 
     console.print("Initializing LlamaCppEncoder...")
     encoder = LlamaCppEncoder(model=EMBED_MODEL, batch_size=128)
