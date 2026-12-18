@@ -90,7 +90,7 @@ def cluster_topics(
             f"truncate_texts changed the item count: {len(records)} -> {len(truncated)}"
         )
 
-    texts = [f"{r['title']}\n\n{text}" for r, text in zip(records, truncated)]
+    texts = [f"{r['title']}\n{text}" for r, text in zip(records, truncated)]
 
     records_initial: List[VideoRecord] = [
         {**record, "text": text} for record, text in zip(records, texts) if text.strip()
