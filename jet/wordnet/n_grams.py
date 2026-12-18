@@ -64,6 +64,31 @@ def extract_ngrams(
     return ngrams
 
 
+def _extract_unique_ngrams_per_text(
+    text: str, min_words: int = 1, max_words: Optional[int] = None
+) -> Set[str]:
+    """Extract unique n-grams from a single text."""
+    if not text.strip():
+        return set()
+
+    lines = separate_ngram_lines([text])
+    unique_ngrams: Set[str] = set()
+
+    for line in lines:
+        n_min = min_words
+        n_max = max_words if max_words else count_words(line)
+
+        if n_max > n_min:
+            for n_val in range(n_min, n_max + 1):
+                line_ngrams = get_words(line, n_val)
+                unique_ngrams.update(line_ngrams)
+        else:
+            line_ngrams = get_words(line, n_min)
+            unique_ngrams.update(line_ngrams)
+
+    return unique_ngrams
+
+
 def count_ngrams(
     texts: Union[str, List[str]],
     min_words: int = 1,
@@ -72,6 +97,20 @@ def count_ngrams(
     from_start: bool = False,
     case_sensitive: bool = False,
 ):
+    """
+    Count n-grams by text occurrence (each n-gram counted once per text).
+
+    Args:
+        texts: Input text(s)
+        min_words: Minimum number of words in n-grams
+        min_count: Minimum frequency threshold (number of texts containing the n-gram)
+        max_words: Maximum number of words in n-grams
+        from_start: If True, only extract n-grams from the start of each line
+        case_sensitive: If False, convert texts to lowercase
+
+    Returns:
+        Dictionary mapping n-grams to their text occurrence count
+    """
     if isinstance(texts, str):
         texts = [texts]
 
@@ -82,23 +121,39 @@ def count_ngrams(
     # Handle empty input
     if not texts or all(not text.strip() for text in texts):
         return {}
+
     if not max_words:
         max_words = max(
             (count_words(text) for text in texts if text.strip()), default=1
         )
-    if from_start:
-        lines = separate_ngram_lines(texts)
-        ngrams = []
-        for line in lines:
-            line_ngrams = extract_ngrams(line, min_words=min_words, max_words=max_words)
-            ngrams.extend(line_ngrams)
-    else:
-        ngrams = extract_ngrams(texts, min_words=min_words, max_words=max_words)
 
-    ngram_counter = Counter(ngrams)
+    # Count n-grams by text occurrence (unique per text)
+    ngram_text_counter: Counter = Counter()
+
+    for text in texts:
+        if not text.strip():
+            continue
+
+        if from_start:
+            lines = separate_ngram_lines([text])
+            for line in lines:
+                # For from_start, we still want unique n-grams per line within this text
+                line_ngrams = extract_ngrams(
+                    line, min_words=min_words, max_words=max_words
+                )
+                # Get unique n-grams from this line
+                unique_line_ngrams = set(line_ngrams)
+                ngram_text_counter.update(unique_line_ngrams)
+        else:
+            # Get unique n-grams from entire text
+            unique_text_ngrams = _extract_unique_ngrams_per_text(
+                text, min_words=min_words, max_words=max_words
+            )
+            ngram_text_counter.update(unique_text_ngrams)
+
     ngrams_dict = {
         ngram: count
-        for ngram, count in ngram_counter.items()
+        for ngram, count in ngram_text_counter.items()
         if not min_count or count >= min_count
     }
     return dict(sorted(ngrams_dict.items(), key=lambda x: x[1], reverse=True))
@@ -338,24 +393,34 @@ def recursive_filter(
 ) -> Tuple[List[str], List[str]]:
     if depth > max_depth:
         return texts, []
-    ngram_counter = Counter()
-    text_ngram_counts = {}
+
+    # Count n-grams by text occurrence
+    ngram_text_counter: Counter = Counter()
+    text_ngram_sets = {}
+
     for text in texts:
-        text_ngrams = count_ngrams(text, max_n)
-        text_ngram_counts[text] = text_ngrams
-        ngram_counter.update(text_ngrams)
+        text_ngrams = _extract_unique_ngrams_per_text(
+            text, min_words=1, max_words=max_n
+        )
+        text_ngram_sets[text] = text_ngrams
+        ngram_text_counter.update(text_ngrams)
+
     passed_texts = []
     failed_texts = []
-    for text, ngrams in text_ngram_counts.items():
-        if all(ngram_counter[ngram] <= max_n for ngram in ngrams):
+
+    for text, ngrams in text_ngram_sets.items():
+        # Check if all n-grams in this text appear in at most max_n texts
+        if all(ngram_text_counter[ngram] <= max_n for ngram in ngrams):
             passed_texts.append(text)
         else:
             failed_texts.append(text)
+
     if failed_texts:
         additional_passed, _ = recursive_filter(
             failed_texts, max_n, depth + 1, max_depth
         )
         passed_texts.extend(additional_passed)
+
     return passed_texts, failed_texts
 
 
@@ -378,13 +443,33 @@ def get_ngrams_by_range(
     max_words: int = 1,
     show_count: bool = False,
 ) -> Union[List[str], List[Dict[str, int]]]:
+    """
+    Get n-grams filtered by their text occurrence count.
+
+    Args:
+        texts: Input text(s)
+        min_words: Minimum number of words in n-grams
+        count: Filter by minimum count or count range (number of texts containing the n-gram)
+        max_words: Maximum number of words in n-grams
+        show_count: If True, return dictionaries with count information
+
+    Returns:
+        List of n-grams or list of dictionaries with n-gram and count
+    """
     if isinstance(texts, str):
         texts = [texts]
-    ngram_counter = Counter()
+
+    # Count n-grams by text occurrence
+    ngram_text_counter: Counter = Counter()
+
     for text in texts:
-        ngram_counter.update(
-            count_ngrams(text, min_words=min_words, max_words=max_words)
+        if not text.strip():
+            continue
+        unique_text_ngrams = _extract_unique_ngrams_per_text(
+            text, min_words=min_words, max_words=max_words
         )
+        ngram_text_counter.update(unique_text_ngrams)
+
     results = []
 
     def add_result(ngram, n_count):
@@ -393,7 +478,7 @@ def get_ngrams_by_range(
         else:
             results.append((ngram, n_count))
 
-    for ngram, n_count in ngram_counter.items():
+    for ngram, n_count in ngram_text_counter.items():
         if isinstance(count, tuple):
             count_min, count_max = (
                 (count[0], float("inf")) if len(count) == 1 else count
