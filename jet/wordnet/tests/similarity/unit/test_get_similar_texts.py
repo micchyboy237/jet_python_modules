@@ -10,7 +10,7 @@ class TestGetSimilarTexts:
     """Tests for finding similar text pairs."""
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_finds_similar_pairs(self, mock_cosine, mock_embed):
         """Test that similar pairs are found."""
         mock_embed.return_value = np.array([
@@ -38,7 +38,7 @@ class TestGetSimilarTexts:
         assert result == []
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_no_pairs_above_threshold(self, mock_cosine, mock_embed):
         """Test when no pairs exceed threshold."""
         mock_embed.return_value = np.array([[0.1], [0.9]])
@@ -56,7 +56,7 @@ class TestGetDifferentTexts:
     """Tests for finding different text pairs."""
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_finds_different_pairs(self, mock_cosine, mock_embed):
         """Test that different pairs are found."""
         mock_embed.return_value = np.array([

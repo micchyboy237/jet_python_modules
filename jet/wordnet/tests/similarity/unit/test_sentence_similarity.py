@@ -10,7 +10,7 @@ class TestSentenceSimilarity:
     """Tests for sentence similarity calculation."""
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_single_comparison(self, mock_cosine, mock_embed):
         """Test similarity between base and one sentence."""
         mock_embed.return_value = np.array([
@@ -26,7 +26,7 @@ class TestSentenceSimilarity:
         assert result[0] == 0.85
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_multiple_comparisons(self, mock_cosine, mock_embed):
         """Test similarity between base and multiple sentences."""
         mock_embed.return_value = np.array([
@@ -50,7 +50,7 @@ class TestSentenceSimilarity:
         mock_embed.assert_not_called()
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_string_input_converted_to_list(self, mock_cosine, mock_embed):
         """Test that string input is converted to list."""
         mock_embed.return_value = np.array([[0.1], [0.2]])
@@ -61,7 +61,7 @@ class TestSentenceSimilarity:
         assert len(result) == 1
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_model_name_passed_through(self, mock_cosine, mock_embed):
         """Test that model_name parameter is passed correctly."""
         mock_embed.return_value = np.array([[0.1], [0.2]])

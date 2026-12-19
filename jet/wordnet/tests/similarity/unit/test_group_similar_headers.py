@@ -10,7 +10,7 @@ class TestGroupSimilarHeaders:
     """Tests for document header grouping."""
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_groups_similar_headers(self, mock_cosine, mock_embed):
         """Test that similar headers are grouped."""
         docs = [
@@ -37,7 +37,7 @@ class TestGroupSimilarHeaders:
         assert 'doc_indexes' in result[0]
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_preserves_urls(self, mock_cosine, mock_embed):
         """Test that URLs are preserved."""
         docs = [
@@ -51,7 +51,7 @@ class TestGroupSimilarHeaders:
         assert result[0]['source_urls'] == ["http://example.com"]
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_calculates_scores(self, mock_cosine, mock_embed):
         """Test that scores are calculated for scored documents."""
         docs = [

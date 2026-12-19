@@ -18,13 +18,15 @@ class TestFilterLowSimilarityClusters:
         def mock_embed(texts):
             # Return very different embeddings for cluster 0
             if "different" in texts[0]:
-                return [[0.1, 0.2], [0.9, 0.8]]
+                # Very different embeddings (orthogonal)
+                return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
             else:
-                return [[0.5, 0.5], [0.51, 0.51]]
+                # Very similar embeddings
+                return [[0.5, 0.5, 0.5], [0.51, 0.51, 0.51]]
 
         result = filter_low_similarity_clusters(cluster_texts, mock_embed, min_similarity=0.7)
 
-        # Cluster 0 should be filtered out
+        # Cluster 0 should be filtered out (very different embeddings)
         assert 0 not in result
         assert 1 in result
 

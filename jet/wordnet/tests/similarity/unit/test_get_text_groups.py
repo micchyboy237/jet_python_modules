@@ -10,7 +10,7 @@ class TestGetTextGroups:
     """Tests for text grouping."""
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_groups_similar_texts(self, mock_cosine, mock_embed):
         """Test that similar texts are grouped together."""
         mock_embed.return_value = np.array([
@@ -32,7 +32,7 @@ class TestGetTextGroups:
         assert ["t3"] in groups
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_each_text_in_own_group(self, mock_cosine, mock_embed):
         """Test that dissimilar texts are in separate groups."""
         mock_embed.return_value = np.array([
@@ -55,7 +55,7 @@ class TestGetTextGroups:
         assert groups == []
 
     @patch('jet.wordnet.similarity._embed_texts')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_all_texts_in_one_group(self, mock_cosine, mock_embed):
         """Test that all similar texts are in one group."""
         mock_embed.return_value = np.array([

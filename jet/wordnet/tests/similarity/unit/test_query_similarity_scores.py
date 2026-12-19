@@ -10,7 +10,7 @@ class TestQuerySimilarityScores:
     """Tests for multi-query similarity scoring."""
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_single_query_single_text(self, mock_cosine, mock_embed_combined):
         """Test single query against single text."""
         mock_embed_combined.return_value = (
@@ -27,7 +27,7 @@ class TestQuerySimilarityScores:
         assert 'index' in result[0]
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_threshold_filtering(self, mock_cosine, mock_embed_combined):
         """Test that results below threshold are filtered."""
         mock_embed_combined.return_value = (
@@ -42,7 +42,7 @@ class TestQuerySimilarityScores:
         assert result[0]['text'] == "t2"
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_ids_preserved(self, mock_cosine, mock_embed_combined):
         """Test that IDs are preserved in results."""
         mock_embed_combined.return_value = (
@@ -63,8 +63,7 @@ class TestQuerySimilarityScores:
         assert result == []
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
-    def test_dot_product_metric(self, mock_cosine, mock_embed_combined):
+    def test_dot_product_metric(self, mock_embed_combined):
         """Test dot product similarity metric."""
         mock_embed_combined.return_value = (
             np.array([[0.5, 0.5]]),
@@ -76,8 +75,7 @@ class TestQuerySimilarityScores:
         assert len(result) >= 0  # Should not raise error
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
-    def test_euclidean_metric(self, mock_cosine, mock_embed_combined):
+    def test_euclidean_metric(self, mock_embed_combined):
         """Test euclidean distance metric."""
         mock_embed_combined.return_value = (
             np.array([[0.1]]),
@@ -90,7 +88,7 @@ class TestQuerySimilarityScores:
 
     @patch('jet.wordnet.similarity.fuse_all_results')
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_multi_model_fusion(self, mock_cosine, mock_embed, mock_fuse):
         """Test fusion of results from multiple models."""
         mock_embed.return_value = (np.array([[0.1]]), np.array([[0.2]]))

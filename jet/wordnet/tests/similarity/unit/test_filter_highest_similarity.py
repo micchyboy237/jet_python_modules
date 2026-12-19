@@ -10,7 +10,7 @@ class TestFilterHighestSimilarity:
     """Tests for highest similarity filtering."""
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_finds_best_match(self, mock_cosine, mock_embed):
         """Test that best match is found."""
         mock_embed.return_value = (
@@ -26,7 +26,7 @@ class TestFilterHighestSimilarity:
         assert result['best_index'] == 1
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
+    @patch('jet.wordnet.similarity._compute_cosine_similarity_matrix')
     def test_threshold_filtering(self, mock_cosine, mock_embed):
         """Test threshold filtering."""
         mock_embed.return_value = (
@@ -47,8 +47,7 @@ class TestFilterHighestSimilarity:
             filter_highest_similarity("query", [])
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
-    def test_dot_metric(self, mock_cosine, mock_embed):
+    def test_dot_metric(self, mock_embed):
         """Test dot product metric."""
         mock_embed.return_value = (
             np.array([[0.5, 0.5]]),
@@ -60,8 +59,7 @@ class TestFilterHighestSimilarity:
         assert result['best_index'] == 0
 
     @patch('jet.wordnet.similarity._embed_combined')
-    @patch('jet.wordnet.similarity.cosine_similarity')
-    def test_euclidean_metric(self, mock_cosine, mock_embed):
+    def test_euclidean_metric(self, mock_embed):
         """Test euclidean metric."""
         mock_embed.return_value = (
             np.array([[0.1]]),
