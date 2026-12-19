@@ -245,17 +245,20 @@ def count_ngrams_with_texts(
     """
     Count n-grams in texts and track their occurrences with text indices.
 
+    Note: min_count now refers to document occurrence (number of texts containing the n-gram),
+    not total occurrence count.
+
     Args:
         texts: List of input texts to analyze.
         min_words: Minimum number of words in n-grams.
-        min_count: Minimum frequency threshold for n-grams.
+        min_count: Minimum frequency threshold (number of texts containing the n-gram).
         max_words: Maximum number of words in n-grams (optional).
         include_percentage: If True, include percentage of document occurrence.
 
     Returns:
-        List of dictionaries containing n-gram, word count, frequency, text count,
-        percentage (if requested), and sorted text indices,
-        sorted by number of texts (descending), count (descending), and n-gram (alphabetically).
+        List of dictionaries containing n-gram, word count, document count,
+        total count, percentage (if requested), and sorted text indices,
+        sorted by document count (descending), total count (descending), and n-gram (alphabetically).
     """
     logger.debug(
         f"Processing {len(texts)} texts with min_words={min_words}, min_count={min_count}, max_words={max_words}"
@@ -272,42 +275,59 @@ def count_ngrams_with_texts(
     if total_docs == 0:
         return []
 
+    # Track both document occurrence and total count
     ngrams_dict: Dict[str, Dict[str, Union[int, Set[int]]]] = defaultdict(
-        lambda: {"count": 0, "texts": set()}
+        lambda: {"doc_count": 0, "total_count": 0, "texts": set()}
     )
 
     for text_idx, text in tqdm(valid_texts, desc="Processing texts"):
-        # Use extract_ngrams for consistent n-gram generation
-        ngrams = extract_ngrams(text.lower(), min_words=min_words, max_words=max_words)
-        logger.debug(
-            f"Text {text_idx} n-grams: {ngrams[:10]}{'...' if len(ngrams) > 10 else ''}"
+        # Get unique n-grams from this text for document counting
+        unique_ngrams = _extract_unique_ngrams_per_text(
+            text.lower(), min_words=min_words, max_words=max_words
         )
 
-        for ngram in ngrams:
-            ngrams_dict[ngram]["count"] += 1
+        # Also get all n-grams (with duplicates) for total count
+        all_ngrams = extract_ngrams(
+            text.lower(), min_words=min_words, max_words=max_words
+        )
+
+        logger.debug(
+            f"Text {text_idx}: {len(unique_ngrams)} unique n-grams, {len(all_ngrams)} total n-grams"
+        )
+
+        # Update document count (each n-gram counted once per text)
+        for ngram in unique_ngrams:
+            ngrams_dict[ngram]["doc_count"] += 1
             ngrams_dict[ngram]["texts"].add(text_idx)
+
+        # Update total count (all occurrences)
+        for ngram in all_ngrams:
+            ngrams_dict[ngram]["total_count"] += 1
 
     result = []
     for ngram, data in ngrams_dict.items():
-        if data["count"] < min_count:
+        # Filter by document occurrence (not total count)
+        if data["doc_count"] < min_count:
             continue
 
         entry = {
             "ngram": ngram,
             "n": count_words(ngram),
-            "count": data["count"],
-            "texts_count": len(data["texts"]),
+            "doc_count": data["doc_count"],
+            "total_count": data["total_count"],
             "texts": sorted(list(data["texts"])),
         }
 
         if include_percentage:
-            entry["percentage"] = round((len(data["texts"]) / total_docs) * 100, 2)
+            entry["percentage"] = round((data["doc_count"] / total_docs) * 100, 2)
 
         result.append(entry)
 
-    # Sort by length of texts (descending), count (descending), and n-gram (alphabetically)
-    result = sorted(result, key=lambda x: (-x["texts_count"], -x["count"], x["ngram"]))
-    logger.debug(f"Returning {len(result)} n-grams with count >= {min_count}")
+    # Sort by document count (descending), total count (descending), and n-gram (alphabetically)
+    result = sorted(
+        result, key=lambda x: (-x["doc_count"], -x["total_count"], x["ngram"])
+    )
+    logger.debug(f"Returning {len(result)} n-grams with doc_count >= {min_count}")
 
     return result
 
@@ -385,27 +405,38 @@ def get_ngram_weight(all_ngrams, sentence_ngrams, previous_ngrams):
 
 
 def sort_sentences(sentences: List[str], n: int) -> List[str]:
-    all_ngrams = Counter()
+    # Count n-grams by document occurrence (unique per sentence)
+    all_ngrams_doc_freq: Counter = Counter()
     sentence_ngrams_dict = {}
+
     for sentence in tqdm(sentences, desc="Precomputing n-grams"):
-        ngram_list = get_ngrams(sentence, n)
-        all_ngrams.update(ngram_list)
-        sentence_ngrams_dict[sentence] = ngram_list
+        # Get unique n-grams from this sentence
+        unique_ngrams = set(get_ngrams(sentence, n))
+        sentence_ngrams_dict[sentence] = list(unique_ngrams)
+        # Count document occurrence (each n-gram once per sentence)
+        all_ngrams_doc_freq.update(unique_ngrams)
+
     sorted_sentences = []
-    for _ in tqdm(range(len(sentences)), desc="Sorting sentences"):
+    remaining_sentences = sentences.copy()
+
+    for _ in tqdm(range(len(remaining_sentences)), desc="Sorting sentences"):
         if sorted_sentences:
             previous_ngrams = set(get_ngrams(sorted_sentences[-1], n))
         else:
             previous_ngrams = set()
-        sentences.sort(
+
+        remaining_sentences.sort(
             key=lambda sentence: (
                 get_ngram_weight(
-                    all_ngrams, sentence_ngrams_dict[sentence], previous_ngrams
+                    all_ngrams_doc_freq,
+                    set(sentence_ngrams_dict[sentence]),
+                    previous_ngrams,
                 ),
                 sentence,
             )
         )
-        sorted_sentences.append(sentences.pop(0))
+        sorted_sentences.append(remaining_sentences.pop(0))
+
     return sorted_sentences
 
 
@@ -413,15 +444,22 @@ def filter_and_sort_sentences_by_ngrams(
     sentences: List[str], n: int = 2, top_n: int = 2, is_start_ngrams: bool = True
 ) -> List[str]:
     sentence_ngrams = defaultdict(list)
-    all_ngrams = Counter()
+    # Count n-grams by document occurrence
+    all_ngrams_doc_freq: Counter = Counter()
+
     for sentence in tqdm(sentences, desc="Grouping sentences"):
         ngrams_list = get_ngrams(sentence, n)
-        all_ngrams.update(ngrams_list)
+        unique_ngrams = set(ngrams_list)
+
+        # Count document occurrence (each n-gram once per sentence)
+        all_ngrams_doc_freq.update(unique_ngrams)
+
         if is_start_ngrams and ngrams_list:
             sentence_ngrams[" ".join(ngrams_list[:1])].append(sentence)
         elif not is_start_ngrams:
-            for ngram in set(ngrams_list):
+            for ngram in unique_ngrams:
                 sentence_ngrams[ngram].append(sentence)
+
     optimized_groups = {
         ngram: group_sentences[:top_n]
         for ngram, group_sentences in sentence_ngrams.items()
@@ -434,7 +472,7 @@ def filter_and_sort_sentences_by_ngrams(
     final_sorted_sentences = sorted(
         sorted_sentences,
         key=lambda x: (
-            get_ngram_weight(all_ngrams, get_ngrams(x, n), set()),
+            get_ngram_weight(all_ngrams_doc_freq, set(get_ngrams(x, n)), set()),
             sorted_sentences.index(x),
             x,
         ),

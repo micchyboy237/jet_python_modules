@@ -8,7 +8,7 @@ from jet.wordnet.similarity import (
     query_similarity_scores,
     fuse_all_results,
     SimilarityResult,
-    DEFAULT_SENTENCE_EMBED_MODEL,
+    DEFAULT_EMBED_MODEL,
 )
 
 # Mock the embedding function to return predictable embeddings
@@ -44,7 +44,7 @@ class TestSentenceSimilarity:
         expected = [1 - np.cos(len("hello") / 10.0 *
                                np.ones(3), len("world") / 10.0 * np.ones(3))]
         result = sentence_similarity(
-            base_sentence, sentences_to_compare, model_name=DEFAULT_SENTENCE_EMBED_MODEL)
+            base_sentence, sentences_to_compare, model_name=DEFAULT_EMBED_MODEL)
         assert len(result) == len(
             expected), f"Expected {len(expected)} results, got {len(result)}"
         assert all(abs(r - e) < 1e-5 for r, e in zip(result, expected)
@@ -60,7 +60,7 @@ class TestSentenceSimilarity:
                        len("hi") / 10.0 * np.ones(3)),
         ]
         result = sentence_similarity(
-            base_sentence, sentences_to_compare, model_name=DEFAULT_SENTENCE_EMBED_MODEL)
+            base_sentence, sentences_to_compare, model_name=DEFAULT_EMBED_MODEL)
         assert len(result) == len(
             expected), f"Expected {len(expected)} results, got {len(result)}"
         assert all(abs(r - e) < 1e-5 for r, e in zip(result, expected)
@@ -80,7 +80,7 @@ class TestGetTextGroups:
         threshold = 0.8
         expected = [["hello", "hello world"], ["hi"]]
         result = get_text_groups(
-            texts, threshold=threshold, model_name=DEFAULT_SENTENCE_EMBED_MODEL)
+            texts, threshold=threshold, model_name=DEFAULT_EMBED_MODEL)
         assert result == expected, f"Expected {expected}, got {result}"
 
     def test_multiple_groups(self, mock_get_embedding_function):
@@ -88,7 +88,7 @@ class TestGetTextGroups:
         threshold = 0.9
         expected = [["cat", "cats"], ["dog", "dogs"]]
         result = get_text_groups(
-            texts, threshold=threshold, model_name=DEFAULT_SENTENCE_EMBED_MODEL)
+            texts, threshold=threshold, model_name=DEFAULT_EMBED_MODEL)
         assert result == expected, f"Expected {expected}, got {result}"
 
 
@@ -97,7 +97,7 @@ class TestQuerySimilarityScores:
         query = "hello"
         texts = ["world"]
         threshold = 0.0
-        model = DEFAULT_SENTENCE_EMBED_MODEL
+        model = DEFAULT_EMBED_MODEL
         expected_score = float(
             np.dot(np.ones(3) * len("hello") / 10.0, np.ones(3) * len("world") / 10.0))
         expected = [{
