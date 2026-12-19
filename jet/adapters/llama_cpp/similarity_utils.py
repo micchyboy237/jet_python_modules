@@ -87,23 +87,30 @@ def find_similar_words_accurate(
         else:
             top_indices = sorted_indices
 
-        # Build result entries
+        # Build result entries, excluding words that match the input word
         word_results: List[SimilarWord] = []
         for idx in top_indices:
+            base_word = base_words[idx]
+            # Skip if the base word is the same as the input word (case-insensitive)
+            if base_word.lower() == input_word.lower():
+                continue
+
             word_results.append(
                 {
-                    "word": base_words[idx],
+                    "word": base_word,
                     "score": float(similarities[idx]),
                     "index": int(idx),
                 }
             )
 
-        results.append(
-            {
-                "input_word": input_word,
-                "similar_words": word_results,
-            }
-        )
+        # Only add to results if there are any similar words after filtering
+        if word_results:
+            results.append(
+                {
+                    "input_word": input_word,
+                    "similar_words": word_results,
+                }
+            )
 
     return results
 

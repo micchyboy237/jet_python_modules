@@ -53,6 +53,9 @@ LLAMACPP_EMBED_MODELS: dict[LLAMACPP_EMBED_KEYS, LLAMACPP_EMBED_VALUES] = {
     "embedding-gemma:300m": "google/embeddinggemma-300m",
     "qwen3-embed:4b-q5_0": "Qwen/Qwen3-Embedding-4B",
     "qwen3-embed:0.6b": "Qwen/Qwen3-Embedding-0.6B",
+    "jina-v5:small-matching": "jinaai/jina-embeddings-v5-text-small-text-matching",
+    "jina-v5:small-retrieval": "jinaai/jina-embeddings-v5-text-small-retrieval",
+    "jina-v5:nano-matching": "jinaai/jina-embeddings-v5-text-nano-text-matching",
 }
 
 LLAMACPP_EMBED_MODELS_GGUF_MAPPING: dict[LLAMACPP_EMBED_KEYS, str] = {
@@ -62,6 +65,9 @@ LLAMACPP_EMBED_MODELS_GGUF_MAPPING: dict[LLAMACPP_EMBED_KEYS, str] = {
     "embedding-gemma:300m": "embeddinggemma-300M-Q8_0.gguf",
     "qwen3-embed:4b-q5_0": "Qwen3-Embedding-4B-Q5_0.gguf",
     "qwen3-embed:0.6b": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+    "jina-v5:small-matching": "v5-small-text-matching-Q4_K_M.gguf",
+    "jina-v5:small-retrieval": "v5-small-retrieval-Q4_K_M.gguf",
+    "jina-v5:nano-matching": "v5-nano-text-matching-Q8_0.gguf",
 }
 
 LLAMACPP_RERANK_MODELS: dict[LLAMACPP_RERANK_KEYS, LLAMACPP_RERANK_VALUES] = {
@@ -154,6 +160,9 @@ LLAMACPP_MODEL_CONTEXTS: dict[LLAMACPP_KEYS, int] = {
     "qwen3.5:0.8b-vision": 4096,
     "qwen3.5:2b-vision": 4096,
     "qwen3.5:4b-vision": 4096,
+    "jina-v5:small-matching": 256,
+    "jina-v5:small-retrieval": 256,
+    "jina-v5:nano-matching": 512,
 }
 
 # Note: Embedding sizes for non-embedding models (LLM, reranker, vision)
@@ -166,6 +175,9 @@ LLAMACPP_MODEL_EMBEDDING_SIZES: dict[LLAMACPP_KEYS, int] = {
     "embedding-gemma:300m": 768,
     "qwen3-embed:4b-q5_0": 2560,
     "qwen3-embed:0.6b": 1024,
+    "jina-v5:small-matching": 1024,
+    "jina-v5:small-retrieval": 1024,
+    "jina-v5:nano-matching": 1024,
     # Reranker models (can also produce embeddings)
     "qwen3-rerank:4b": 2560,
     "qwen3-rerank:0.6b": 1024,

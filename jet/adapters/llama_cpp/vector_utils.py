@@ -109,7 +109,12 @@ if __name__ == "__main__":
     ]
     print("Vector Search Results:")
     print("=" * 60)
-    results, query_emb, doc_embs = vector_search(query, docs, return_embeddings=True)
+    results, query_emb, doc_embs = vector_search(
+        query,
+        docs,
+        return_embeddings=True,
+        embed_model="jina-v5:small-matching",
+    )
     print(f"Shape of query_embedding: {np.shape(query_emb)}")
     print(f"Size of query_embedding: {np.size(query_emb)}")
     print(f"Shape of doc_embeddings: {np.shape(doc_embs)}")

@@ -79,6 +79,9 @@ LLAMACPP_EMBED_KEYS = Literal[
     "embedding-gemma:300m",
     "qwen3-embed:4b-q5_0",
     "qwen3-embed:0.6b",
+    "jina-v5:small-matching",
+    "jina-v5:small-retrieval",
+    "jina-v5:nano-matching",
 ]
 
 LLAMACPP_EMBED_VALUES = Literal[
@@ -88,6 +91,9 @@ LLAMACPP_EMBED_VALUES = Literal[
     "google/embeddinggemma-300m",
     "Qwen/Qwen3-Embedding-4B",
     "Qwen/Qwen3-Embedding-0.6B",
+    "jinaai/jina-embeddings-v5-text-small-text-matching",
+    "jinaai/jina-embeddings-v5-text-small-retrieval",
+    "jinaai/jina-embeddings-v5-text-nano-text-matching",
 ]
 
 LLAMACPP_RERANK_KEYS = Literal[
