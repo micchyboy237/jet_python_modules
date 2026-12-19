@@ -4,6 +4,8 @@ import numpy as np
 from jet.adapters.llama_cpp.embed_utils import embed
 from jet.adapters.llama_cpp.vector_utils import cosine_similarity
 
+DEFAULT_EMBED_MODEL = "nomic-embed:1.5"
+
 
 class SimilarWord(TypedDict):
     """Represents a similar word with its similarity score."""
@@ -25,7 +27,7 @@ def find_similar_words_accurate(
     base_words: List[str],
     top_n: int = 5,
     threshold: float = 0.4,
-    model_name: str = "nomic-v2-moe",
+    model_name: str = DEFAULT_EMBED_MODEL,
 ) -> List[WordSimilarityResult]:
     """
     Find similar words from base_words for each word in input_words using embeddings.
@@ -138,7 +140,7 @@ if __name__ == "__main__":
         base_words=base_words,
         top_n=5,
         threshold=0.4,
-        model_name="nomic-v2-moe",
+        model_name=DEFAULT_EMBED_MODEL,
     )
 
     for result in results:
