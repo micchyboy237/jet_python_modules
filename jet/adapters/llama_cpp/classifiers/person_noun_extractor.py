@@ -32,9 +32,15 @@ Usage Examples:
 
 from typing import Literal
 
+from jet.adapters.llama_cpp.config import DEFAULT_LLM_MODEL_LG, LLM_BASE_URL
 from jet.adapters.llama_cpp.factory import get_llm_client
 from jet.adapters.llama_cpp.llm_utils import chat
 from pydantic import BaseModel, Field
+
+DEFAULT_MODEL_NAME = DEFAULT_LLM_MODEL_LG
+# DEFAULT_CLIENT_URL = "http://localhost:9080/v1"
+DEFAULT_CLIENT_URL = LLM_BASE_URL
+
 
 # Global system message for consistent classification
 SYSTEM_MESSAGE = """\
@@ -90,13 +96,6 @@ Output: {"relevant_nouns": [{"noun": "teacher", "category": "role"}, {"noun": "c
 Analyze each word or phrase independently. Do not look for narrative context. Return ONLY person-related items."""
 
 
-from jet.adapters.llama_cpp.config import DEFAULT_LLM_MODEL_LG
-
-model_name = DEFAULT_LLM_MODEL_LG
-client = get_llm_client("http://localhost:9080/v1")
-# client = get_llm_client()
-
-
 class PersonRelevantNoun(BaseModel):
     """A noun or n-gram that is semantically related to a person concept."""
 
@@ -123,10 +122,11 @@ class NounExtractionResult(BaseModel):
 
 def extract_person_relevant_nouns(
     items: list[str],
-    client_url: str | None = None,
+    model_name: str = DEFAULT_MODEL_NAME,
+    client_url: str = DEFAULT_CLIENT_URL,
     temperature: float = 0.3,
 ) -> NounExtractionResult:
-    """
+    f"""
     Filter and categorize person-related nouns and n-grams from a list of items.
 
     This function uses an LLM to identify and classify items that refer to persons.
@@ -136,7 +136,8 @@ def extract_person_relevant_nouns(
     Args:
         items: List of words or phrases to analyze. Each item is evaluated
                independently. Empty strings will be filtered out.
-        client_url: Optional URL for the LLM service endpoint. If None, uses default.
+        model_name: LLM model identifier. Default is {DEFAULT_MODEL_NAME}.
+        client_url: URL for the LLM service endpoint. Default is {DEFAULT_CLIENT_URL}.
         temperature: Sampling temperature for the LLM (lower = more deterministic).
                     Default is 0.3 for consistent classification.
 
@@ -159,10 +160,7 @@ def extract_person_relevant_nouns(
     if not cleaned_items:
         raise ValueError("Input list cannot be empty or contain only whitespace")
 
-    # Use provided client_url or fall back to default
-    llm_client = client
-    if client_url:
-        llm_client = get_llm_client(client_url)
+    llm_client = get_llm_client(client_url)
 
     # Format items cleanly for the LLM
     formatted_items = "\n".join(f"- {item}" for item in cleaned_items)
