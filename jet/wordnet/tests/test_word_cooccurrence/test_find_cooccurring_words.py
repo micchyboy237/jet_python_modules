@@ -15,11 +15,8 @@ class TestFindCooccurringNgrams:
             ngram_range=(1, 1),
             max_cooccurrence_size=2,
         )
-
         assert isinstance(results, list)
         assert len(results) > 0
-
-        # Check structure of first result
         if results:
             item = results[0]
             assert "ngrams" in item
@@ -36,10 +33,7 @@ class TestFindCooccurringNgrams:
             ngram_range=(1, 1),
             max_cooccurrence_size=3,
         )
-
         assert isinstance(results, list)
-
-        # Should have some triplets
         triplets = [r for r in results if len(r["ngrams"]) == 3]
         assert len(triplets) > 0
 
@@ -51,10 +45,7 @@ class TestFindCooccurringNgrams:
             ngram_range=(1, 1),
             max_cooccurrence_size=4,
         )
-
         assert isinstance(results, list)
-
-        # Should have some quadruplets
         quadruplets = [r for r in results if len(r["ngrams"]) == 4]
         assert len(quadruplets) > 0, (
             f"Expected quadruplets but got none. Results: {results}"
@@ -77,26 +68,20 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             sample_documents, min_docs=1, max_cooccurrence_size=2
         )
-
         assert isinstance(results, list)
         if results:
             item = results[0]
-            # Check all expected keys exist
             assert "ngrams" in item
             assert "count" in item
-            assert "percentage" in item  # New field
+            assert "percentage" in item
             assert "total_tokens" in item
             assert "max_ngram_length" in item
             assert "document_ids" in item
-
-            # Check types
             assert isinstance(item["ngrams"], list)
             assert isinstance(item["count"], int)
-            assert isinstance(item["percentage"], float)  # New type check
+            assert isinstance(item["percentage"], float)
             assert isinstance(item["total_tokens"], int)
             assert isinstance(item["max_ngram_length"], int)
-
-            # Check percentage is valid range
             assert 0.0 <= item["percentage"] <= 100.0
 
     def test_track_document_ids_enabled(self, documents_for_cooccurrence):
@@ -107,12 +92,10 @@ class TestFindCooccurringNgrams:
             max_cooccurrence_size=2,
             track_document_ids=True,
         )
-
         for item in results:
             assert item["document_ids"] is not None
             assert isinstance(item["document_ids"], list)
             assert len(item["document_ids"]) >= 2
-            # Document IDs should be valid indices
             for doc_id in item["document_ids"]:
                 assert 0 <= doc_id < len(documents_for_cooccurrence)
 
@@ -124,7 +107,6 @@ class TestFindCooccurringNgrams:
             max_cooccurrence_size=2,
             track_document_ids=False,
         )
-
         for item in results:
             assert item["document_ids"] is None
 
@@ -134,9 +116,7 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             docs, min_docs=1, ngram_range=(1, 1), max_cooccurrence_size=2
         )
-
         for item in results:
-            # For unigrams, total_tokens should equal number of ngrams
             assert item["total_tokens"] == len(item["ngrams"])
 
     def test_max_ngram_length_calculation(self):
@@ -145,9 +125,7 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             docs, min_docs=1, ngram_range=(1, 2), max_cooccurrence_size=2
         )
-
         for item in results:
-            # max_ngram_length should be >= 1
             assert item["max_ngram_length"] >= 1
 
     def test_sorting_order(self, documents_for_cooccurrence):
@@ -155,20 +133,15 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             documents_for_cooccurrence, min_docs=2, max_cooccurrence_size=2
         )
-
         if len(results) > 1:
-            # Should be sorted by count (descending), then other criteria
             for i in range(len(results) - 1):
                 current = results[i]
                 next_item = results[i + 1]
-
-                # Primary sort: count descending
                 assert current["count"] >= next_item["count"]
 
     def test_prune_subspans_multi(self):
         """Test subspan pruning with multiple n-grams."""
         docs = ["big dogs small cats", "big dogs fast birds", "big dogs quick rabbits"]
-
         results_with_pruning = find_cooccurring_words(
             docs,
             min_docs=2,
@@ -176,7 +149,6 @@ class TestFindCooccurringNgrams:
             max_cooccurrence_size=3,
             prune_subspans=True,
         )
-
         results_without_pruning = find_cooccurring_words(
             docs,
             min_docs=2,
@@ -184,8 +156,6 @@ class TestFindCooccurringNgrams:
             max_cooccurrence_size=3,
             prune_subspans=False,
         )
-
-        # With pruning should have fewer or equal results
         assert len(results_with_pruning) <= len(results_without_pruning)
 
     def test_mixed_ngram_sizes(self, sample_documents):
@@ -193,25 +163,18 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             sample_documents, min_docs=2, ngram_range=(1, 2), max_cooccurrence_size=2
         )
-
         assert isinstance(results, list)
-
-        # Check that we have various combinations
         has_unigram_pair = any(
             all(len(n.split()) == 1 for n in item["ngrams"]) for item in results
         )
-
         has_bigram_pair = any(
             all(len(n.split()) == 2 for n in item["ngrams"]) for item in results
         )
-
         has_mixed = any(
             any(len(n.split()) == 1 for n in item["ngrams"])
             and any(len(n.split()) == 2 for n in item["ngrams"])
             for item in results
         )
-
-        # At least one type should be present
         assert has_unigram_pair or has_bigram_pair or has_mixed
 
     def test_high_min_docs(self, documents_for_cooccurrence):
@@ -219,8 +182,6 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             documents_for_cooccurrence, min_docs=10, max_cooccurrence_size=2
         )
-
-        # Should return empty or very few results
         assert len(results) == 0 or all(item["count"] >= 10 for item in results)
 
     def test_backward_compatibility_with_pairs(self, sample_documents):
@@ -231,8 +192,6 @@ class TestFindCooccurringNgrams:
             max_cooccurrence_size=2,
             track_document_ids=False,
         )
-
-        # All results should be pairs
         for item in enhanced_results:
             assert len(item["ngrams"]) == 2
 
@@ -241,22 +200,17 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             documents_for_quadruplets,
             min_docs=2,
-            max_cooccurrence_size=10,  # Larger than available n-grams
+            max_cooccurrence_size=10,
             ngram_range=(1, 1),
         )
-
         assert isinstance(results, list)
-        # Should handle gracefully even when max exceeds available n-grams
 
     def test_ngram_range_bigrams_only(self, sample_documents):
         """Test with bigrams only."""
         results = find_cooccurring_words(
             sample_documents, min_docs=2, ngram_range=(2, 2), max_cooccurrence_size=2
         )
-
         assert isinstance(results, list)
-
-        # All ngrams should be bigrams
         for item in results:
             for ngram in item["ngrams"]:
                 assert len(ngram.split()) == 2
@@ -269,7 +223,6 @@ class TestFindCooccurringNgrams:
             max_cooccurrence_size=2,
             track_document_ids=True,
         )
-
         for item in results:
             if item["document_ids"]:
                 assert item["document_ids"] == sorted(item["document_ids"])
@@ -279,32 +232,24 @@ class TestFindCooccurringNgrams:
         results = find_cooccurring_words(
             sample_documents, min_docs=2, max_cooccurrence_size=3
         )
-
         for item in results:
             ngrams = item["ngrams"]
             assert len(ngrams) == len(set(ngrams)), f"Duplicate ngrams found: {ngrams}"
 
     def test_percentage_calculation(self, documents_for_cooccurrence) -> None:
         """Test that percentage is calculated correctly based on total documents."""
-        # documents_for_cooccurrence usually has 3-4 docs in fixtures
         total_docs = len(documents_for_cooccurrence)
-
         results = find_cooccurring_words(
             documents_for_cooccurrence,
             min_docs=1,
             max_cooccurrence_size=2,
             track_document_ids=True,
         )
-
         assert len(results) > 0
-
         for item in results:
             count = item["count"]
             percentage = item["percentage"]
-
-            # Expected percentage
             expected_pct = round((count / total_docs) * 100, 2)
-
             assert percentage == expected_pct, (
                 f"Expected {expected_pct}% for count {count} in {total_docs} docs, "
                 f"got {percentage}%"
@@ -312,13 +257,28 @@ class TestFindCooccurringNgrams:
 
     def test_percentage_with_single_document(self, single_document) -> None:
         """Test percentage calculation when there is only one document."""
-        # Need min_docs=1 to get results from single doc
         results = find_cooccurring_words(
             single_document, min_docs=1, max_cooccurrence_size=2
         )
-
-        # If there are co-occurrences, they should be 100%
         if results:
             for item in results:
                 assert item["percentage"] == 100.0
                 assert item["count"] == 1
+
+    def test_hyphenated_words_cooccurrence(self, documents_with_hyphens):
+        """Test that hyphenated words co-occur as single units."""
+        results = find_cooccurring_words(
+            documents_with_hyphens,
+            min_docs=2,
+            ngram_range=(1, 1),
+            max_cooccurrence_size=2,
+        )
+        # Check if 'mother-in-law' appears as a single ngram in any result
+        found_hyphenated = False
+        for item in results:
+            if "mother-in-law" in item["ngrams"]:
+                found_hyphenated = True
+                break
+        assert found_hyphenated, (
+            "Hyphenated word 'mother-in-law' was not found as a single unit in co-occurrences"
+        )

@@ -10,7 +10,7 @@ from jet.adapters.keybert import KeyBERT
 from jet.logger import logger
 from jet.models.embeddings.base import generate_embeddings
 from jet.models.model_types import EmbedModelType
-from jet.scrapers.utils import clean_newlines, clean_punctuations, clean_spaces
+from jet.scrapers.utils import clean_newlines, clean_spaces
 from jet.search.formatters import clean_string
 from jet.wordnet.n_grams import count_ngrams
 
@@ -95,10 +95,10 @@ def preprocess_texts(
 
     for idx, text in enumerate(tqdm(preprocessed_texts, desc="Preprocessing texts")):
         # e.g. "AI-powered" -> "AI powered", "max_depth" -> "max depth"
-        text = replace_underscores_dashes(text)
+        # text = replace_underscores_dashes(text)
 
         text = clean_newlines(text, max_newlines=1)
-        text = clean_punctuations(text)
+        # text = clean_punctuations(text)
         text = clean_spaces(text)
         text = clean_string(text)
 

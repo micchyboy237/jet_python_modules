@@ -8,10 +8,8 @@ import pytest
 @pytest.fixture
 def sample_documents() -> List[str]:
     """Provide sample documents for testing.
-
-    Note: With POS filter (NOUN, PROPN, VERB, ADJ only),
-    words like 'the', 'quick' (ADV), 'over' (ADP) are filtered out.
-    We use content words that will pass the filter.
+    Note: The new implementation uses regex-based splitting (get_words)
+    which preserves hyphens and does not filter by POS tags.
     """
     return [
         "dogs cats run play park",
@@ -46,10 +44,7 @@ def documents_with_special_chars() -> List[str]:
 
 @pytest.fixture
 def documents_for_cooccurrence() -> List[str]:
-    """Provide documents specifically designed for co-occurrence testing.
-
-    All words are chosen to pass NOUN/PROPN/VERB/ADJ filter.
-    """
+    """Provide documents specifically designed for co-occurrence testing."""
     return [
         "apple banana cherry date",
         "apple banana cherry elderberry",
@@ -67,6 +62,16 @@ def documents_for_quadruplets() -> List[str]:
         "apple banana cherry date fig",
         "apple banana cherry date grape",
         "apple banana cherry date honeydew",
+    ]
+
+
+@pytest.fixture
+def documents_with_hyphens() -> List[str]:
+    """Provide documents with hyphenated words to test preservation."""
+    return [
+        "mother-in-law father-in-law sister-in-law",
+        "mother-in-law brother-in-law cousin",
+        "father-in-law mother-in-law uncle",
     ]
 
 

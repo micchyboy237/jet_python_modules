@@ -1,22 +1,13 @@
-# /Users/jethroestrada/Desktop/External_Projects/Jet_Projects/jet_python_modules/jet/wordnet/word_cooccurrence.py
 """
-Optimized co-occurring n-gram finder with enhanced multi-ngram support.
-
-Key changes vs. the original:
-  - spaCy pipeline is loaded once with unused components disabled.
-  - Documents are processed in batches via nlp.pipe.
-  - Internally n-grams are tuples of tokens, not strings.
-  - Token rule: ASCII letters only, may contain dashes between letters.
-  - Pairs are only built from n-grams that are frequent enough (df >= min_docs).
-  - The substring check runs once per surviving pair, after counting.
-  - ENHANCED: Supports finding co-occurrences of up to n n-grams per document.
-  - ENHANCED: Returns typed dicts with comprehensive information per item.
-  - ENHANCED: Includes percentage of document occurrence for each co-occurrence.
+Optimized co-occurring n-gram finder using consistent splitting logic.
+Key changes:
+- Replaced spaCy tokenization with jet.wordnet.words.get_words to preserve hyphens.
+- Removed strict TOKEN_REGEX validation that was stripping valid hyphenated tokens.
+- Internally n-grams are still tuples of tokens (strings) for efficient comparison.
 """
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from itertools import combinations
 from typing import (
@@ -32,38 +23,30 @@ from typing import (
     TypedDict,
 )
 
-import spacy
+# Import the consistent word splitting logic
+from jet.wordnet.words import get_words
 
-# Only the tagger is needed for POS tags.
-nlp = spacy.load("en_core_web_sm", disable=["ner", "parser", "lemmatizer"])
+# spaCy is no longer needed for tokenization in this module,
+# but kept if other parts of the pipeline rely on it globally.
+# For this specific file, we can remove the spacy load if not used elsewhere.
+# However, to minimize side effects, we'll just stop using it for tokenization here.
 
 ALLOWED_POS: Set[str] = {"NOUN", "PROPN", "VERB", "ADJ"}
 
-# Regex for valid tokens: ASCII letters only, may have dashes between letters
-# Examples: "hello", "well-known", "state-of-the-art"
-# Invalid: "hello123", "hello@", "-hello", "hello-", "hello--world"
-TOKEN_PATTERN = r"^[a-zA-Z]+(?:-[a-zA-Z]+)*$"
-TOKEN_REGEX = re.compile(TOKEN_PATTERN)
-
 Token = str
-Ngram = Tuple[Token, ...]  # internal representation
-NgramStr = str  # external representation
+Ngram = Tuple[Token, ...]
+NgramStr = str
 
 
-# ---------------------------------------------------------------------------
-# Typed dict definitions
-# ---------------------------------------------------------------------------
 class CooccurrenceItem(TypedDict):
     """Represents a single co-occurrence relationship."""
 
-    ngrams: List[NgramStr]  # List of co-occurring n-grams
-    count: int  # Number of documents where all n-grams co-occur
-    percentage: float  # Percentage of total documents containing this co-occurrence
-    total_tokens: int  # Total number of tokens across all n-grams
-    max_ngram_length: int  # Length of the longest n-gram
-    document_ids: Optional[
-        List[int]
-    ]  # Optional: indices of documents containing this co-occurrence
+    ngrams: List[NgramStr]
+    count: int
+    percentage: float
+    total_tokens: int
+    max_ngram_length: int
+    document_ids: Optional[List[int]]
 
 
 class CooccurrenceResult(TypedDict):
@@ -73,43 +56,14 @@ class CooccurrenceResult(TypedDict):
     metadata: Dict[str, Any]
 
 
-# ---------------------------------------------------------------------------
-# Token / n-gram helpers
-# ---------------------------------------------------------------------------
-def _is_valid_token(tok) -> bool:
-    """
-    Check if token is valid.
-
-    Rules:
-    - Must have allowed POS tag (NOUN, PROPN, VERB, ADJ)
-    - Must match regex: ASCII letters only, may have dashes between letters
-    - Examples: "hello", "well-known", "state-of-the-art"
-    - Invalid: "hello123", "hello@", "-hello", "hello-", "hello--world"
-    """
-    text = tok.text
-
-    # First check POS
-    if tok.pos_ not in ALLOWED_POS:
-        return False
-
-    # Then check the token format using regex
-    # The regex ensures:
-    # - Starts with one or more ASCII letters
-    # - Optionally followed by groups of (dash + one or more ASCII letters)
-    # - No numbers, no special chars, no leading/trailing/consecutive dashes
-    if TOKEN_REGEX.fullmatch(text):
-        return True
-
-    return False
-
-
-def generate_ngrams(
+def generate_ngrams_from_tokens(
     tokens: Sequence[Token], ngram_range: Tuple[int, int] = (1, 1)
 ) -> List[Ngram]:
     """Generate n-grams as tuples of tokens within the specified range."""
     lo, hi = ngram_range
     if lo < 1 or hi < lo:
         raise ValueError(f"invalid ngram_range: {ngram_range}")
+
     ngrams: List[Ngram] = []
     n_tokens = len(tokens)
     for n in range(lo, hi + 1):
@@ -123,14 +77,34 @@ def generate_ngrams(
 def _iter_tokenized_docs(
     documents: Iterable[str],
     ngram_range: Tuple[int, int] = (1, 1),
-    batch_size: int = 64,
+    batch_size: int = 64,  # batch_size kept for signature compatibility but ignored
 ) -> Iterator[Tuple[Set[Ngram], int]]:
-    """Yield, for each document, a tuple of (set of valid n-gram tuples, doc_index)."""
-    for idx, doc in enumerate(
-        nlp.pipe((d or "" for d in documents), batch_size=batch_size)
-    ):
-        tokens: List[Token] = [tok.text.lower() for tok in doc if _is_valid_token(tok)]
-        yield set(generate_ngrams(tokens, ngram_range)), idx
+    """
+    Yield, for each document, a tuple of (set of valid n-gram tuples, doc_index).
+    Uses jet.wordnet.words.get_words to ensure hyphens are preserved.
+    """
+    for idx, doc in enumerate(documents):
+        if not doc or not doc.strip():
+            yield set(), idx
+            continue
+
+        all_ngrams_set: Set[Ngram] = set()
+
+        lo, hi = ngram_range
+        if lo < 1 or hi < lo:
+            raise ValueError(f"invalid ngram_range: {ngram_range}")
+
+        for n in range(lo, hi + 1):
+            # get_words with n=n gives us the n-grams directly as strings
+            ngram_strings = get_words(doc, n=n)
+            # Convert to tuples for consistent internal handling and lowercase
+            for ng_str in ngram_strings:
+                # Lowercase the entire n-gram string before splitting
+                lower_ng_str = ng_str.lower()
+                # Split by space to get tuple form.
+                all_ngrams_set.add(tuple(lower_ng_str.split()))
+
+        yield all_ngrams_set, idx
 
 
 def tokenize_document(
@@ -139,16 +113,21 @@ def tokenize_document(
     """Tokenize one document; return n-grams as space-joined strings."""
     if not doc or not doc.strip():
         return []
-    spacy_doc = nlp(doc)
-    tokens: List[Token] = [
-        tok.text.lower() for tok in spacy_doc if _is_valid_token(tok)
-    ]
-    return [" ".join(g) for g in generate_ngrams(tokens, ngram_range)]
+
+    lo, hi = ngram_range
+    if lo < 1 or hi < lo:
+        raise ValueError(f"invalid ngram_range: {ngram_range}")
+
+    ngrams_str_list = []
+    # get_words returns n-grams directly. We need to lowercase them.
+    for n in range(lo, hi + 1):
+        ngram_strings = get_words(doc, n=n)
+        # Lowercase each n-gram string
+        ngrams_str_list.extend([ng.lower() for ng in ngram_strings])
+
+    return ngrams_str_list
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
 def _is_subspan(a: Ngram, b: Ngram) -> bool:
     """True if one n-gram is a contiguous sub-span of the other."""
     if len(a) > len(b):
@@ -156,6 +135,7 @@ def _is_subspan(a: Ngram, b: Ngram) -> bool:
     la, lb = len(a), len(b)
     if la == 0:
         return True
+    # Check if tuple a exists within tuple b
     for i in range(lb - la + 1):
         if b[i : i + la] == a:
             return True
@@ -177,16 +157,10 @@ def _sort_key_multi(item: Dict) -> Tuple[int, int, int, str]:
     count = item["count"]
     total_tokens = item["total_tokens"]
     max_ngram_length = item["max_ngram_length"]
-
-    # Create a sortable string representation
     ngrams_joined = "|".join(sorted(ngrams_str))
-
     return (-count, -total_tokens, -max_ngram_length, ngrams_joined)
 
 
-# ---------------------------------------------------------------------------
-# Main entry point - Enhanced version
-# ---------------------------------------------------------------------------
 def find_cooccurring_words(
     documents: Sequence[str],
     min_docs: int = 2,
@@ -198,19 +172,7 @@ def find_cooccurring_words(
 ) -> List[CooccurrenceItem]:
     """
     Find n-gram groups that co-occur in at least `min_docs` documents.
-
-    Args:
-        documents: Sequence of text documents to analyze
-        min_docs: Minimum number of documents where n-grams must co-occur
-        ngram_range: Tuple specifying (min_n, max_n) for n-gram generation
-        max_cooccurrence_size: Maximum number of n-grams to find co-occurring together (2 = pairs, 3 = triplets, etc.)
-        batch_size: Batch size for spaCy processing
-        prune_subspans: Whether to remove n-grams that are substrings of others
-        track_document_ids: Whether to track which documents contain each co-occurrence
-
-    Returns:
-        List of CooccurrenceItem dicts, sorted by frequency and relevance.
-        Each item includes the percentage of total documents containing the co-occurrence.
+    Uses jet.wordnet.words.get_words for tokenization to preserve hyphens.
     """
     if min_docs < 1:
         raise ValueError("min_docs must be >= 1")
@@ -221,60 +183,55 @@ def find_cooccurring_words(
 
     total_docs = len(documents)
 
-    # ---- Pass 1: tokenize + document frequency ----------------------------
+    # Use the updated iterator
     doc_ngrams_with_idx: List[Tuple[Set[Ngram], int]] = list(
         _iter_tokenized_docs(documents, ngram_range, batch_size)
     )
 
     doc_ngrams = [ngrams for ngrams, _ in doc_ngrams_with_idx]
 
+    # Calculate Document Frequency (DF)
     df: Dict[Ngram, int] = defaultdict(int)
     for ngrams in doc_ngrams:
         for g in ngrams:
             df[g] += 1
 
+    # Filter for frequent n-grams
     frequent: Set[Ngram] = {g for g, c in df.items() if c >= min_docs}
 
-    # ---- Pass 2: count multi-ngram co-occurrences -------------------------
-    # For efficiency, we'll build up from pairs to larger groups
     pair_counts: Dict[Tuple[Ngram, ...], int] = defaultdict(int)
     pair_doc_ids: Dict[Tuple[Ngram, ...], Set[int]] = (
         defaultdict(set) if track_document_ids else None
     )
 
     for doc_idx, ngrams in enumerate(doc_ngrams):
+        # Get survivors that are frequent
         survivors = sorted(g for g in ngrams if g in frequent)
         if len(survivors) < 2:
             continue
 
-        # Generate all combinations up to max_cooccurrence_size
+        # Generate combinations of n-grams
         for size in range(2, min(max_cooccurrence_size + 1, len(survivors) + 1)):
             for combo in combinations(survivors, size):
-                # Use sorted tuple for consistent hashing regardless of order
                 combo_key = tuple(sorted(combo))
                 pair_counts[combo_key] += 1
                 if track_document_ids and pair_doc_ids is not None:
                     pair_doc_ids[combo_key].add(doc_idx)
 
-    # ---- Filter and process results ---------------------------------------
     results: List[CooccurrenceItem] = []
-
     for combo, count in pair_counts.items():
         if count < min_docs:
             continue
 
-        # Check for subspans if pruning is enabled
         if prune_subspans and _has_any_subspan(combo):
             continue
 
-        # Convert to string representation
+        # Convert tuples back to strings for output
         ngrams_str = [" ".join(ngram) for ngram in combo]
 
-        # Calculate metadata
         total_tokens = sum(len(ngram) for ngram in combo)
         max_ngram_length = max(len(ngram) for ngram in combo)
 
-        # Calculate percentage of document occurrence
         percentage = round((count / total_docs) * 100, 2) if total_docs > 0 else 0.0
 
         item: CooccurrenceItem = {
@@ -287,17 +244,14 @@ def find_cooccurring_words(
             if track_document_ids and pair_doc_ids
             else None,
         }
-
         results.append(item)
 
-    # Sort results
     results.sort(key=_sort_key_multi)
-
     return results
 
 
 __all__ = [
-    "generate_ngrams",
+    "generate_ngrams_from_tokens",
     "tokenize_document",
     "find_cooccurring_words",
     "CooccurrenceItem",
