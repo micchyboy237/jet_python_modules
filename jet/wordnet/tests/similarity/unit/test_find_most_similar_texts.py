@@ -1,6 +1,5 @@
 """Unit tests for find_most_similar_texts function."""
 
-import pytest
 from jet.wordnet.similarity import find_most_similar_texts
 
 
@@ -13,9 +12,9 @@ class TestFindMostSimilarTexts:
 
         def mock_embed(texts):
             return [
-                [0.5, 0.5],   # hello world
-                [0.51, 0.51], # hello earth (similar)
-                [0.1, 0.1],   # goodbye (different)
+                [0.5, 0.5],  # hello world
+                [0.51, 0.51],  # hello earth (similar)
+                [0.1, 0.1],  # goodbye (different)
             ]
 
         result = find_most_similar_texts(texts, mock_embed, threshold=0.5)
@@ -39,7 +38,7 @@ class TestFindMostSimilarTexts:
         # With high threshold, likely no matches
         for text_sims in result.values():
             for sim in text_sims:
-                assert sim['score'] >= 0.9
+                assert sim["score"] >= 0.9
 
     def test_empty_texts(self):
         """Test with empty text list."""
@@ -59,8 +58,8 @@ class TestFindMostSimilarTexts:
         for text, sims in result.items():
             assert isinstance(sims, list)
             for sim in sims:
-                assert 'text' in sim
-                assert 'score' in sim
+                assert "text" in sim
+                assert "score" in sim
 
     def test_num_decimal_rounding(self):
         """Test that scores are rounded correctly."""
@@ -74,7 +73,7 @@ class TestFindMostSimilarTexts:
         for sims in result.values():
             for sim in sims:
                 # Check that score has at most 2 decimal places
-                score_str = str(sim['score'])
-                if '.' in score_str:
-                    decimals = len(score_str.split('.')[1])
+                score_str = str(sim["score"])
+                if "." in score_str:
+                    decimals = len(score_str.split(".")[1])
                     assert decimals <= 2

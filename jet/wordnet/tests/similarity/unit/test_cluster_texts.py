@@ -1,8 +1,5 @@
 """Unit tests for cluster_texts function."""
 
-import pytest
-import numpy as np
-from unittest.mock import MagicMock
 from jet.wordnet.similarity import cluster_texts
 
 
@@ -25,6 +22,9 @@ class TestClusterTexts:
 
         assert isinstance(result, dict)
         assert len(result) > 0
+        # All texts should be assigned to some cluster
+        all_clustered = [t for cluster in result.values() for t in cluster]
+        assert set(all_clustered) == set(texts)
 
     def test_empty_texts(self):
         """Test with empty text list."""

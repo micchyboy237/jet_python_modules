@@ -2,11 +2,11 @@
 
 import pytest
 from jet.wordnet.similarity import (
-    is_not_alnum,
-    get_word_index_from_ngrams,
     get_ngrams_by_word,
-    score_word_placement_similarity,
+    get_word_index_from_ngrams,
     has_approximately_same_word_placement,
+    is_not_alnum,
+    score_word_placement_similarity,
 )
 
 
@@ -90,13 +90,15 @@ class TestScoreWordPlacementSimilarity:
         """Test same position gives high score."""
         score = score_word_placement_similarity("hello", "hello world", "hello world")
 
-        assert score > 0.8
+        assert score == pytest.approx(1.0, abs=0.01)
 
     def test_different_position(self):
         """Test different position gives lower score."""
         score = score_word_placement_similarity("hello", "hello world", "world hello")
 
+        # Positions: 0 vs 1, max_len=2, diff=1/2=0.5, score=0.5
         assert score < 1.0
+        assert score > 0.0
 
     def test_word_not_in_text(self):
         """Test when word not in text."""
@@ -111,21 +113,18 @@ class TestHasApproximatelySameWordPlacement:
     def test_consistent_placement(self):
         """Test consistent placement returns True."""
         result = has_approximately_same_word_placement(
-            "hello",
-            "hello world",
-            ["hello there", "hello friend"],
-            threshold=0.8
+            "hello", "hello world", ["hello there", "hello friend"], threshold=0.8
         )
 
         assert result is True
 
     def test_inconsistent_placement(self):
         """Test inconsistent placement returns False."""
+        # "hello" at position 0 in "hello world"
+        # "hello" at position 1 in "world hello"
+        # diff = 1/2 = 0.5, score = 0.5 < 0.8
         result = has_approximately_same_word_placement(
-            "hello",
-            "hello world",
-            ["world hello"],
-            threshold=0.8
+            "hello", "hello world", ["world hello"], threshold=0.8
         )
 
         assert result is False
