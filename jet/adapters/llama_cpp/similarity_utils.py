@@ -1,4 +1,4 @@
-from typing import List, TypedDict
+from typing import List, Optional, TypedDict
 
 import numpy as np
 from jet.adapters.llama_cpp.embed_utils import embed
@@ -25,7 +25,7 @@ class WordSimilarityResult(TypedDict):
 def find_similar_words_accurate(
     input_words: List[str],
     base_words: List[str],
-    top_n: int = 5,
+    top_n: Optional[int] = None,
     threshold: float = 0.4,
     model_name: str = DEFAULT_EMBED_MODEL,
 ) -> List[WordSimilarityResult]:
@@ -35,8 +35,10 @@ def find_similar_words_accurate(
     Args:
         input_words: List of words to find similarities for
         base_words: List of candidate words to search within
-        top_n: Maximum number of similar words to return per input word
-        threshold: Minimum similarity score (cosine similarity) to include results
+        top_n: Maximum number of similar words to return per input word.
+               If None, returns all results that pass the threshold.
+        threshold: Minimum similarity score (cosine similarity) to include results.
+                   Recommended: 0.6-0.8 for strict similarity, 0.4-0.6 for broader semantic relations
         model_name: Embedding model to use (see all_embed_models.json for options)
 
     Returns:
@@ -79,8 +81,11 @@ def find_similar_words_accurate(
         # Sort by similarity score (descending)
         sorted_indices = valid_indices[np.argsort(-similarities[valid_indices])]
 
-        # Take top_n results
-        top_indices = sorted_indices[:top_n]
+        # Take top_n results if specified, otherwise take all
+        if top_n is not None:
+            top_indices = sorted_indices[:top_n]
+        else:
+            top_indices = sorted_indices
 
         # Build result entries
         word_results: List[SimilarWord] = []
@@ -135,6 +140,11 @@ if __name__ == "__main__":
     ]
 
     print("Finding similar words...\n")
+
+    # Example 1: With top_n limit
+    print("=" * 50)
+    print("Example 1: With top_n=5")
+    print("=" * 50)
     results = find_similar_words_accurate(
         input_words=input_words,
         base_words=base_words,
@@ -145,5 +155,24 @@ if __name__ == "__main__":
 
     for result in results:
         print(f"\n{result['input_word'].upper()}:")
+        for similar in result["similar_words"]:
+            print(f"  {similar['word']}: {similar['score']:.3f}")
+
+    # Example 2: Without top_n limit (all results above threshold)
+    print("\n" + "=" * 50)
+    print("Example 2: Without top_n limit (all results above threshold)")
+    print("=" * 50)
+    results_all = find_similar_words_accurate(
+        input_words=input_words,
+        base_words=base_words,
+        top_n=None,  # No limit
+        threshold=0.4,
+        model_name=DEFAULT_EMBED_MODEL,
+    )
+
+    for result in results_all:
+        print(
+            f"\n{result['input_word'].upper()} ({len(result['similar_words'])} results):"
+        )
         for similar in result["similar_words"]:
             print(f"  {similar['word']}: {similar['score']:.3f}")
