@@ -8,6 +8,7 @@ from agents import (
     GuardrailFunctionOutput,
     InputGuardrail,
     OutputGuardrail,
+    RunContextWrapper,
     Runner,
     set_tracing_disabled,
 )
@@ -20,16 +21,40 @@ set_tracing_disabled(True)
 
 
 # 2. Define Guardrails
-def no_politics_guardrail(ctx, input_data) -> GuardrailFunctionOutput:
+# NOTE: Latest SDK requires 3 arguments: (context, agent, input/output)
+def no_politics_guardrail(
+    context: RunContextWrapper, agent: Agent, input_data: str | list
+) -> GuardrailFunctionOutput:
     """Block inputs related to politics."""
-    if "politics" in input_data.lower() or "election" in input_data.lower():
+    # Handle both string and list input types
+    text_input = ""
+    if isinstance(input_data, str):
+        text_input = input_data
+    elif isinstance(input_data, list):
+        # Extract text from the last message if it's a list of items
+        for item in reversed(input_data):
+            if isinstance(item, dict) and item.get("content"):
+                content = item["content"]
+                if isinstance(content, str):
+                    text_input = content
+                    break
+                elif isinstance(content, list):
+                    # Handle complex content structures if necessary
+                    for part in content:
+                        if isinstance(part, dict) and part.get("type") == "text":
+                            text_input = part.get("text", "")
+                            break
+
+    if "politics" in text_input.lower() or "election" in text_input.lower():
         return GuardrailFunctionOutput(
             output_info="Political topics are not allowed.", tripwire_triggered=True
         )
     return GuardrailFunctionOutput(output_info=None, tripwire_triggered=False)
 
 
-def no_code_in_output_guardrail(ctx, output_data) -> GuardrailFunctionOutput:
+def no_code_in_output_guardrail(
+    context: RunContextWrapper, agent: Agent, output_data: any
+) -> GuardrailFunctionOutput:
     """Block outputs containing code blocks."""
     if "```" in str(output_data):
         return GuardrailFunctionOutput(
