@@ -1,8 +1,23 @@
-from typing import Dict, List
+from typing import List, TypedDict
 
 import numpy as np
 from jet.adapters.llama_cpp.embed_utils import embed
 from jet.adapters.llama_cpp.vector_utils import cosine_similarity
+
+
+class SimilarWord(TypedDict):
+    """Represents a similar word with its similarity score."""
+
+    word: str
+    score: float
+    index: int
+
+
+class WordSimilarityResult(TypedDict):
+    """Represents the similarity results for a single input word."""
+
+    input_word: str
+    similar_words: List[SimilarWord]
 
 
 def find_similar_words_accurate(
@@ -11,7 +26,7 @@ def find_similar_words_accurate(
     top_n: int = 5,
     threshold: float = 0.4,
     model_name: str = "nomic-v2-moe",
-) -> List[Dict]:
+) -> List[WordSimilarityResult]:
     """
     Find similar words from base_words for each word in input_words using embeddings.
 
@@ -46,7 +61,7 @@ def find_similar_words_accurate(
     input_embeddings = all_embeddings[:num_input]
     base_embeddings = all_embeddings[num_input:]
 
-    results = []
+    results: List[WordSimilarityResult] = []
 
     for i, input_word in enumerate(input_words):
         # Calculate cosine similarity between this input word and all base words
@@ -66,7 +81,7 @@ def find_similar_words_accurate(
         top_indices = sorted_indices[:top_n]
 
         # Build result entries
-        word_results = []
+        word_results: List[SimilarWord] = []
         for idx in top_indices:
             word_results.append(
                 {
