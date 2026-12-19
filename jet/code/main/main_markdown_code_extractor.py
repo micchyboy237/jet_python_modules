@@ -1,208 +1,239 @@
-#!/usr/bin/env python3
-"""Main CLI entry point for extracting code blocks from Markdown files.
+"""Extract code blocks from Markdown (a file or plain text) and save everything under OUTPUT_DIR.
 
-This module provides a command-line interface to extract code blocks from
-Markdown files, saving them as individual files with appropriate extensions.
-It also generates a version of the Markdown file with code blocks removed.
+Layout of OUTPUT_DIR:
+    input/<name>       copy of the input Markdown ("input.md" when text was passed)
+    blocks/NN_<name>   one file per extracted code block
+    text_only.md       the Markdown with the code blocks removed
+    summary.json       metadata for every extracted block
 
-Usage Examples:
-    # Extract code blocks from a single Markdown file
-    $ python main_markdown_code_extractor.py README.md
-
-    # Specify a custom output directory
-    $ python main_markdown_code_extractor.py docs/guide.md --output-dir extracted_code
-
-    # Include prose text interleaved with code blocks
-    $ python main_markdown_code_extractor.py tutorial.md --with-text
-
-    # Process all Markdown files in a directory
-    $ python main_markdown_code_extractor.py ./documentation
-
-    # Keep file path comment lines when removing code blocks
-    $ python main_markdown_code_extractor.py notes.md --keep-file-paths
-
-    # Customize the lookback distance for file path detection
-    $ python main_markdown_code_extractor.py article.md --max-lookback 20
-
-Output:
-    All extracted code blocks are saved as individual files with appropriate
-    extensions based on their language or file path. A version of the original
-    Markdown file with code blocks removed is also saved with '_no_code' suffix.
-
-    At the end of processing, a summary shows all saved files with shortened
-    base names and clickable resource links.
+Usage:
+    python -m jet.code.main.main_markdown_code_extractor answer.md
+    python -m jet.code.main.main_markdown_code_extractor "$(cat answer.md)" --with-text
 """
 
-from __future__ import annotations
-
 import argparse
+import json
+import shutil
 import sys
 from pathlib import Path
 
-from console import Console
-from jet.code.markdown_code_extractor import MarkdownCodeExtractor
+from jet.code.markdown_code_extractor import (
+    DEFAULT_MAX_LOOKBACK,
+    MAX_SOURCE_PATH_LENGTH,
+    CodeBlock,
+    MarkdownCodeExtractor,
+)
+from rich.console import Console
+from rich.markup import escape
 
-console = Console()
+# soft_wrap: never break long paths and links across lines.
+console = Console(soft_wrap=True)
+error_console = Console(stderr=True, soft_wrap=True)
 
-OUTPUT_DIR = Path("output")
+OUTPUT_DIR = Path(__file__).parent / "generated" / Path(__file__).stem
+MAX_NAME_LENGTH = 40  # longest file name shown in the final listing
+INLINE_INPUT_NAME = "input.md"
 
 
 def get_args() -> argparse.Namespace:
-    """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Extract code blocks from Markdown files"
+        description="Extract code blocks from Markdown and save all files under an output directory."
     )
     parser.add_argument(
-        "input",
-        type=str,
-        help="Path to input Markdown file or directory",
+        "source",
+        help="Path of a Markdown file, or the Markdown text itself.",
     )
     parser.add_argument(
+        "-o",
         "--output-dir",
-        type=str,
-        default=str(OUTPUT_DIR),
-        help=f"Directory to save output files (default: {OUTPUT_DIR})",
+        type=Path,
+        default=OUTPUT_DIR,
+        help="Where input and output files are saved (default: %(default)s).",
     )
     parser.add_argument(
         "--with-text",
         action="store_true",
-        help="Include prose text interleaved with code blocks",
+        help="Also save the prose between code blocks as text blocks.",
     )
     parser.add_argument(
         "--keep-file-paths",
         action="store_true",
-        help="Keep file path comment lines when removing code blocks",
+        help="Keep file-path label lines (e.g. 'File: a.py') in text_only.md.",
     )
     parser.add_argument(
         "--max-lookback",
         type=int,
-        default=10,
-        help="Maximum number of non-blank lines to look back for file paths (default: 10)",
+        default=DEFAULT_MAX_LOOKBACK,
+        help="Non-blank lines above a block searched for its file path (default: %(default)s).",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Print one line per saved code block.",
     )
     return parser.parse_args()
 
 
+def find_input_file(source: str) -> Path | None:
+    """Return the existing file `source` points to, or None if it is Markdown text."""
+    text = source.strip()
+    if not text or "\n" in text or len(text) > MAX_SOURCE_PATH_LENGTH:
+        return None
+    try:
+        path = Path(text).expanduser()
+        return path if path.is_file() else None
+    except (OSError, RuntimeError):
+        return None
+
+
+def shorten_name(name: str, limit: int = MAX_NAME_LENGTH) -> str:
+    """Shorten a base name in the middle and keep its extension: 'long...name.py'."""
+    if len(name) <= limit:
+        return name
+    path = Path(name)
+    stem, suffix = path.stem, path.suffix
+    keep = limit - len(suffix) - 3  # 3 characters for "..."
+    if keep < 2:
+        return f"{name[: limit - 3]}..."
+    tail = keep // 2
+    head = keep - tail
+    return f"{stem[:head]}...{stem[-tail:]}{suffix}"
+
+
+def block_file_name(index: int, block: CodeBlock) -> str:
+    """'03_app.py' for a block with a path, '03_block.py' for one without."""
+    base = (
+        Path(block["file_path"]).name
+        if block["file_path"]
+        else f"block{block['extension'] or ''}"
+    )
+    return f"{index:02d}_{base}"
+
+
+def save_input(source: str, input_file: Path | None, output_dir: Path) -> Path:
+    input_dir = output_dir / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+
+    if input_file:
+        target = input_dir / input_file.name
+        try:
+            shutil.copy2(input_file, target)
+        except shutil.SameFileError:
+            console.print(f"[dim]Input already saved at {escape(str(target))}[/dim]")
+    else:
+        target = input_dir / INLINE_INPUT_NAME
+        target.write_text(source, encoding="utf-8")
+
+    console.print(f"[green]Saved[/green] input: {escape(str(target))}")
+    return target
+
+
+def save_blocks(
+    blocks: list[CodeBlock], output_dir: Path, verbose: bool = False
+) -> list[tuple[CodeBlock, Path]]:
+    blocks_dir = output_dir / "blocks"
+    blocks_dir.mkdir(parents=True, exist_ok=True)
+
+    saved: list[tuple[CodeBlock, Path]] = []
+    for index, block in enumerate(blocks, start=1):
+        target = blocks_dir / block_file_name(index, block)
+        target.write_text(block["code"] + "\n", encoding="utf-8")
+        if verbose:
+            console.print(
+                f"[dim]Block {index} ({escape(block['language'])}, "
+                f"path={escape(repr(block['file_path']))}) -> {escape(target.name)}[/dim]"
+            )
+        saved.append((block, target))
+
+    console.print(
+        f"[green]Saved[/green] {len(saved)} code block file(s) in {escape(str(blocks_dir))}"
+    )
+    return saved
+
+
+def save_text_only(text: str, output_dir: Path) -> Path:
+    target = output_dir / "text_only.md"
+    target.write_text(text + "\n", encoding="utf-8")
+    console.print(
+        f"[green]Saved[/green] text without code blocks: {escape(str(target))}"
+    )
+    return target
+
+
+def save_summary(
+    input_file: Path | None,
+    input_saved: Path,
+    block_files: list[tuple[CodeBlock, Path]],
+    output_dir: Path,
+) -> Path:
+    summary = {
+        "source": str(input_file) if input_file else "<inline markdown>",
+        "input_saved_as": input_saved.relative_to(output_dir).as_posix(),
+        "block_count": len(block_files),
+        "blocks": [
+            {
+                "index": index,
+                "language": block["language"],
+                "file_path": block["file_path"],
+                "extension": block["extension"],
+                "saved_as": path.relative_to(output_dir).as_posix(),
+                "lines": block["code"].count("\n") + 1,
+            }
+            for index, (block, path) in enumerate(block_files, start=1)
+        ],
+    }
+    target = output_dir / "summary.json"
+    target.write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    console.print(f"[green]Saved[/green] summary: {escape(str(target))}")
+    return target
+
+
 def main() -> None:
-    """Main entry point for the markdown code extractor CLI."""
     args = get_args()
 
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir: Path = args.output_dir
+    input_file = find_input_file(args.source)
+    source: str | Path = input_file or args.source
+    input_label = f"file {input_file}" if input_file else "inline Markdown text"
+    console.print(f"[bold cyan]Input:[/bold cyan] {escape(input_label)}")
+    console.print(
+        f"[bold cyan]Output directory:[/bold cyan] {escape(str(output_dir.resolve()))}"
+    )
 
-    console.print(f"[bold]Markdown Code Extractor[/bold]")
-    console.print(f"Output directory: {output_dir.absolute()}")
-    console.print()
-
-    extractor = MarkdownCodeExtractor(max_lookback=args.max_lookback)
-
-    input_path = Path(args.input)
-    saved_files: list[Path] = []
-
-    if input_path.is_file():
-        console.print(f"[cyan]Processing file:[/cyan] {input_path}")
-        files_to_process = [input_path]
-    elif input_path.is_dir():
-        console.print(f"[cyan]Processing directory:[/cyan] {input_path}")
-        files_to_process = sorted(input_path.rglob("*.md"))
-        if not files_to_process:
-            console.print("[yellow]No Markdown files found in directory.[/yellow]")
-            return
-    else:
-        console.print(f"[red]Error:[/red] Input path does not exist: {input_path}")
+    # Extract first so a bad input fails before anything is written.
+    try:
+        extractor = MarkdownCodeExtractor(max_lookback=args.max_lookback)
+        blocks = extractor.extract_code_blocks(source, with_text=args.with_text)
+        text_only = extractor.remove_code_blocks(
+            source, keep_file_paths=args.keep_file_paths
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
 
-    for md_file in files_to_process:
-        console.print(f"\n[green]→[/green] Processing: {md_file.name}")
-
-        try:
-            # Extract code blocks
-            code_blocks = extractor.extract_code_blocks(
-                md_file, with_text=args.with_text
-            )
-
-            if code_blocks:
-                console.print(f"  Found {len(code_blocks)} code block(s)")
-
-                # Save each code block as a separate file
-                for idx, block in enumerate(code_blocks, start=1):
-                    language = block.get("language", "unknown")
-                    file_path = block.get("file_path")
-                    extension = block.get("extension")
-
-                    # Determine filename
-                    if file_path:
-                        base_name = Path(file_path).stem
-                        ext = extension or Path(file_path).suffix.lstrip(".") or "txt"
-                    else:
-                        base_name = f"block_{idx}"
-                        ext = extension or "txt"
-
-                    filename = f"{base_name}.{ext}"
-                    output_file = output_dir / filename
-
-                    # Handle duplicate filenames
-                    counter = 1
-                    while output_file.exists():
-                        if file_path:
-                            filename = f"{base_name}_{counter}.{ext}"
-                        else:
-                            filename = f"block_{idx}_{counter}.{ext}"
-                        output_file = output_dir / filename
-                        counter += 1
-
-                    # Write code content
-                    output_file.write_text(block["code"], encoding="utf-8")
-                    saved_files.append(output_file)
-
-                    lang_display = language if language else "unknown"
-                    console.print(f"  ✓ Saved: {filename} ({lang_display})")
-            else:
-                console.print("  [yellow]No code blocks found.[/yellow]")
-
-            # Also save the markdown with code blocks removed
-            markdown_without_code = extractor.remove_code_blocks(
-                md_file, keep_file_paths=args.keep_file_paths
-            )
-
-            no_code_filename = f"{md_file.stem}_no_code.md"
-            no_code_file = output_dir / no_code_filename
-
-            # Handle duplicates
-            counter = 1
-            while no_code_file.exists():
-                no_code_filename = f"{md_file.stem}_no_code_{counter}.md"
-                no_code_file = output_dir / no_code_filename
-                counter += 1
-
-            no_code_file.write_text(markdown_without_code, encoding="utf-8")
-            saved_files.append(no_code_file)
-            console.print(f"  ✓ Saved: {no_code_filename} (markdown without code)")
-
-        except Exception as e:
-            console.print(f"  [red]Error processing {md_file.name}: {e}[/red]")
-            continue
-
-    # Show summary of all saved files
-    console.print("\n" + "=" * 60)
-    console.print("[bold]Saved Files Summary[/bold]")
-    console.print("=" * 60)
-
-    if saved_files:
-        for file_path in saved_files:
-            # Get shortened base name
-            relative_path = file_path.relative_to(output_dir)
-            short_name = str(relative_path)
-
-            # Create clickable resource link
-            absolute_url = file_path.absolute().as_uri()
-
-            console.print(f"  • {short_name}")
-            console.print(f"    Link: [link={absolute_url}]{absolute_url}[/link]")
+    if not blocks:
+        console.print("[yellow]Warning:[/yellow] No code blocks found")
     else:
-        console.print("  [yellow]No files were saved.[/yellow]")
+        with_path = sum(1 for block in blocks if block["file_path"])
+        console.print(
+            f"Found [bold]{len(blocks)}[/bold] block(s), {with_path} with a file path"
+        )
 
-    console.print(f"\n[bold]Total files saved:[/bold] {len(saved_files)}")
-    console.print(f"[bold]Output directory:[/bold] {output_dir.absolute()}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    input_saved = save_input(args.source, input_file, output_dir)
+    block_files = save_blocks(blocks, output_dir, verbose=args.verbose)
+    text_saved = save_text_only(text_only, output_dir)
+    summary_saved = save_summary(input_file, input_saved, block_files, output_dir)
+
+    # --- Display resource links ---
+    console.print("\n[bold]Saved files:[/]")
+    for f in sorted(output_dir.rglob("*")):
+        if f.is_file():
+            rel = f.relative_to(output_dir).as_posix()
+            console.print(f"  📄 [link=file://{f.resolve()}]{escape(rel)}[/link]")
 
 
 if __name__ == "__main__":
