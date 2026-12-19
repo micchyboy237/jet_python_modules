@@ -17,6 +17,8 @@ llama-index-memory-mem0            2.1.0              /Users/jethroestrada/Deskt
 llama-index-retrievers-bm25        0.8.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/llama_index/llama-index-integrations/retrievers/llama-index-retrievers-bm25
 markdown-it-py                     4.2.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/markdown-it-py
 nova-vad                           1.0.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/audio/nova-vad
+openai                             3.74.1             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/openai-python
+openai-agents                      0.28.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/openai-agents-python
 qdrant-client                      1.20.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/qdrant-client
 searxng                            2026.8.4+c63835bd2 /Users/jethroestrada/Desktop/External_Projects/AI/apps/searxng
 turftopic                          0.30.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/turftopic

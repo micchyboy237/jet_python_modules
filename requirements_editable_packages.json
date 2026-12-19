@@ -85,6 +85,16 @@
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/audio/nova-vad"
     },
     {
+        "name": "openai",
+        "version": "3.74.1",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/openai-python"
+    },
+    {
+        "name": "openai-agents",
+        "version": "0.28.0",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/openai-agents-python"
+    },
+    {
         "name": "qdrant-client",
         "version": "1.20.0",
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/qdrant-client"
