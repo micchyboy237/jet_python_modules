@@ -1,9 +1,10 @@
 """Extract fenced code blocks, and the file each one belongs to, from Markdown."""
 
 import logging
+import os
 import re
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple, TypedDict
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,12 @@ UNKNOWN = "text"
 # How many non-blank lines above a code block are searched for a file path.
 DEFAULT_MAX_LOOKBACK = 6
 MAX_PATH_LENGTH = 255
+
+# Reading Markdown from disk: a one-line string ending in one of these suffixes
+# is treated as a file path; anything else is treated as Markdown text.
+MARKDOWN_SUFFIXES = frozenset({".md", ".markdown", ".txt"})
+MAX_SOURCE_PATH_LENGTH = 4096
+MAX_FILE_BYTES = 5 * 1024 * 1024  # refuse to read files larger than 5 MB
 
 # A "word" that can be part of a path. Whitespace, backticks, quotes, '*', ':'
 # and brackets all split a line into separate tokens.
@@ -267,8 +274,48 @@ class MarkdownCodeExtractor:
         return words <= LABEL_WORDS
 
     # ------------------------------------------------------------------ #
-    # Parsing
+    # Input loading / parsing
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _looks_like_path(source: str) -> bool:
+        """True for a one-line string that ends in a Markdown suffix."""
+        text = source.strip()
+        return (
+            bool(text)
+            and "\n" not in text
+            and len(text) <= MAX_SOURCE_PATH_LENGTH
+            and Path(text).suffix.lower() in MARKDOWN_SUFFIXES
+        )
+
+    def _read_source(self, source: str | os.PathLike[str]) -> str:
+        """Return Markdown text from raw Markdown or from a Markdown file path.
+
+        - A `Path` / `os.PathLike` is always a file.
+        - A `str` is a file only if it looks like a path (see `_looks_like_path`).
+        - A path that does not point to a regular file raises FileNotFoundError.
+        """
+        if isinstance(source, str):
+            if not self._looks_like_path(source):
+                return source
+            path = Path(source.strip())
+        else:
+            path = Path(source)
+
+        path = path.expanduser()
+        if not path.is_file():
+            logger.error("Markdown file not found: %s", path)
+            raise FileNotFoundError(f"Markdown file not found: {path}")
+
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
+            logger.error("Markdown file too large: %s (%d bytes)", path, size)
+            raise ValueError(
+                f"Markdown file too large ({size} bytes, limit {MAX_FILE_BYTES}): {path}"
+            )
+
+        logger.debug("Reading Markdown from %s (%d bytes)", path, size)
+        return path.read_text(encoding="utf-8-sig")  # also strips a BOM
+
     def _parse(self, markdown: str) -> list[_Part]:
         """Split Markdown into alternating prose / code parts and resolve paths."""
         parts: list[_Part] = []
@@ -342,20 +389,24 @@ class MarkdownCodeExtractor:
     # Public API
     # ------------------------------------------------------------------ #
     def extract_code_blocks(
-        self, markdown: str, with_text: bool = False
+        self, markdown: str | os.PathLike[str], with_text: bool = False
     ) -> list[CodeBlock]:
         """Extract code blocks and associated file paths from Markdown text.
 
         Args:
-            markdown (str): Markdown content.
+            markdown (str | PathLike): Markdown content, or the path of a Markdown file.
             with_text (bool): Whether to include non-code text blocks as well.
 
         Returns:
             List[CodeBlock]: List of extracted code blocks.
+
+        Raises:
+            FileNotFoundError: If a file path was given but is not a regular file.
+            ValueError: If the file is larger than MAX_FILE_BYTES.
         """
         blocks: list[CodeBlock] = []
 
-        for part in self._parse(markdown):
+        for part in self._parse(self._read_source(markdown)):
             if part.is_code:
                 code = "\n".join(part.lines).rstrip()
                 if not code:
@@ -383,18 +434,34 @@ class MarkdownCodeExtractor:
         logger.debug("Extracted %d block(s) (with_text=%s)", len(blocks), with_text)
         return blocks
 
-    def remove_code_blocks(self, markdown: str, keep_file_paths: bool = False) -> str:
+    def remove_code_blocks(
+        self, markdown: str | os.PathLike[str], keep_file_paths: bool = False
+    ) -> str:
         """Remove code blocks from Markdown content, optionally preserving file path lines.
 
         Args:
-            markdown (str): Markdown content.
+            markdown (str | PathLike): Markdown content, or the path of a Markdown file.
             keep_file_paths (bool): Whether to keep file path lines associated with code blocks.
 
         Returns:
             str: Markdown content with code blocks removed.
+
+        Raises:
+            FileNotFoundError: If a file path was given but is not a regular file.
+            ValueError: If the file is larger than MAX_FILE_BYTES.
         """
         result: list[str] = []
-        for part in self._parse(markdown):
+        for part in self._parse(self._read_source(markdown)):
             if not part.is_code:
                 result.extend(self._visible_lines(part, keep_path_line=keep_file_paths))
         return "\n".join(result).rstrip()
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    from jet.code.main.main_markdown_code_extractor import main
+
+    main()

@@ -298,3 +298,70 @@ class TestTextModes:
         md = fenced("### Step 1: Create `a.py`")
         assert path_of(extractor, md) == "a.py"
         assert extractor.remove_code_blocks(md) == "### Step 1: Create `a.py`"
+
+
+# --------------------------------------------------------------------------- #
+# Reading Markdown from a file
+# --------------------------------------------------------------------------- #
+class TestFileInput:
+    MD = "File: `a.py`\n```python\nprint(1)\n```\n"
+
+    @pytest.fixture
+    def md_file(self, tmp_path):
+        file = tmp_path / "answer.md"
+        file.write_text(self.MD, encoding="utf-8")
+        return file
+
+    def test_path_object(self, extractor, md_file):
+        blocks = extractor.extract_code_blocks(md_file)
+        assert [(b["file_path"], b["code"]) for b in blocks] == [("a.py", "print(1)")]
+
+    def test_string_path(self, extractor, md_file):
+        blocks = extractor.extract_code_blocks(str(md_file))
+        assert [b["file_path"] for b in blocks] == ["a.py"]
+
+    def test_string_path_with_surrounding_spaces(self, extractor, md_file):
+        blocks = extractor.extract_code_blocks(f"  {md_file}  ")
+        assert [b["file_path"] for b in blocks] == ["a.py"]
+
+    def test_utf8_bom_is_ignored(self, extractor, tmp_path):
+        file = tmp_path / "bom.md"
+        file.write_bytes(b"\xef\xbb\xbf" + self.MD.encode("utf-8"))
+        blocks = extractor.extract_code_blocks(file)
+        assert [b["file_path"] for b in blocks] == ["a.py"]
+
+    def test_with_text_works_on_files(self, extractor, md_file):
+        blocks = extractor.extract_code_blocks(md_file, with_text=True)
+        assert [b["language"] for b in blocks] == ["python"]  # label line is hidden
+
+    def test_remove_code_blocks_from_file(self, extractor, tmp_path):
+        file = tmp_path / "doc.markdown"
+        file.write_text("Intro\n```python\nx\n```\nOutro", encoding="utf-8")
+        assert extractor.remove_code_blocks(file) == "Intro\nOutro"
+
+    @pytest.mark.parametrize("as_str", [False, True])
+    def test_missing_file_raises(self, extractor, tmp_path, as_str):
+        missing = tmp_path / "nope.md"
+        with pytest.raises(FileNotFoundError):
+            extractor.extract_code_blocks(str(missing) if as_str else missing)
+
+    def test_directory_is_not_a_file(self, extractor, tmp_path):
+        folder = tmp_path / "folder.md"
+        folder.mkdir()
+        with pytest.raises(FileNotFoundError):
+            extractor.extract_code_blocks(folder)
+
+    def test_large_file_is_refused(self, extractor, md_file, monkeypatch):
+        monkeypatch.setattr("jet.code.markdown_code_extractor.MAX_FILE_BYTES", 10)
+        with pytest.raises(ValueError, match="too large"):
+            extractor.extract_code_blocks(md_file)
+
+    @pytest.mark.parametrize("text", ["just some text", "", "```python\nx\n```"])
+    def test_plain_markdown_is_not_treated_as_a_path(self, extractor, text):
+        # Must not raise FileNotFoundError.
+        extractor.extract_code_blocks(text)
+
+    def test_reading_is_logged(self, extractor, md_file, caplog):
+        with caplog.at_level(logging.DEBUG):
+            extractor.extract_code_blocks(md_file)
+        assert "Reading Markdown from" in caplog.text
