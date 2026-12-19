@@ -1,235 +1,300 @@
-# tests/test_markdown_code_extractor.py
-import unittest
+import logging
 
-from jet.code.markdown_code_extractor import (  # ← replace with actual import path
-    CodeBlock,
-    MarkdownCodeExtractor,
-)
+import pytest
+from jet.code.markdown_code_extractor import UNKNOWN, MarkdownCodeExtractor
 
 
-class TestMarkdownCodeExtractorBase(unittest.TestCase):
-    """Base class with helper assertions"""
-
-    def setUp(self):
-        self.extractor = MarkdownCodeExtractor()
-
-    def assertCodeBlockEqual(
-        self,
-        block: CodeBlock,
-        expected_code: str,
-        expected_lang: str,
-        expected_path: str | None = None,
-        expected_ext: str | None = None,
-    ):
-        self.assertEqual(block["code"], expected_code)
-        self.assertEqual(block["language"], expected_lang)
-        self.assertEqual(block["file_path"], expected_path)
-        self.assertEqual(block["extension"], expected_ext)
+@pytest.fixture
+def extractor() -> MarkdownCodeExtractor:
+    return MarkdownCodeExtractor()
 
 
-class TestLanguageDetectionAndNormalization(TestMarkdownCodeExtractorBase):
-    """Tests language alias handling and normalization"""
+def fenced(intro: str, code: str = "x = 1", info: str = "python") -> str:
+    """Prose followed by one fenced block."""
+    return f"{intro}\n```{info}\n{code}\n```"
 
-    def test_common_language_aliases(self):
-        cases = [
-            ("```py\nprint(1)\n```", "python", ".py"),
-            ("```js\nconsole.log()\n```", "javascript", ".js"),
-            ("```rb\nputs 'hi'\n```", "ruby", ".rb"),
-            ("```yml\nkey: value\n```", "yaml", ".yaml"),
-            ("```yaml\nkey: value\n```", "yaml", ".yaml"),
-            ("```txt\nhello world\n```", "text", ".txt"),
-            ("```text\nplain\n```", "text", ".txt"),
-            ("```sh\necho hi\n```", "bash", ".sh"),  # if you added bash
+
+def path_of(extractor: MarkdownCodeExtractor, markdown: str) -> str | None:
+    blocks = extractor.extract_code_blocks(markdown)
+    assert len(blocks) == 1
+    return blocks[0]["file_path"]
+
+
+# --------------------------------------------------------------------------- #
+# Generic detection (by extension, not by label)
+# --------------------------------------------------------------------------- #
+class TestGenericDetection:
+    @pytest.mark.parametrize(
+        "intro",
+        [
+            "File Path: `src/app.py`",
+            "**File:** src/app.py",
+            "### `src/app.py`",
+            "# src/app.py",
+            "Create `src/app.py`:",
+            "Save this as src/app.py.",
+            "Here is the updated [app](src/app.py)",
+        ],
+    )
+    def test_finds_path_with_any_wording(self, extractor, intro):
+        assert path_of(extractor, fenced(intro)) == "src/app.py"
+
+    def test_path_not_immediately_above(self, extractor):
+        md = fenced("`src/app.py`\n\nThis file holds the entry point.\n\nIt is small:")
+        assert path_of(extractor, md) == "src/app.py"
+
+    def test_lookback_limit_counts_non_blank_lines(self):
+        md = fenced("`a.py`\none\ntwo\nthree")
+        assert path_of(MarkdownCodeExtractor(max_lookback=3), md) is None
+        assert path_of(MarkdownCodeExtractor(max_lookback=4), md) == "a.py"
+
+    def test_blank_lines_do_not_use_up_the_lookback(self):
+        md = fenced("`a.py`\n\none\n\ntwo\n\n")
+        assert path_of(MarkdownCodeExtractor(max_lookback=3), md) == "a.py"
+
+    def test_nearest_line_wins(self, extractor):
+        assert path_of(extractor, fenced("`old.py`\nUpdate `new.py`:")) == "new.py"
+
+    def test_closest_token_wins_on_same_line(self, extractor):
+        assert path_of(extractor, fenced("Rename `old.py` to `new.py`:")) == "new.py"
+
+    def test_windows_separators_are_normalized(self, extractor):
+        md = fenced("Save as `src\\utils\\helpers.py`:")
+        assert path_of(extractor, md) == "src/utils/helpers.py"
+
+    def test_leading_dot_slash_is_removed(self, extractor):
+        assert path_of(extractor, fenced("Create `./src/app.py`:")) == "src/app.py"
+
+    def test_extension_comes_from_the_path(self, extractor):
+        block = extractor.extract_code_blocks(fenced("`stubs/app.pyi`"))[0]
+        assert block["extension"] == ".pyi"
+
+
+# --------------------------------------------------------------------------- #
+# Language compatibility
+# --------------------------------------------------------------------------- #
+class TestLanguageCompatibility:
+    def test_picks_the_path_that_fits_the_language(self, extractor):
+        md = fenced("Edit `config.yaml` and `main.py`:")
+        assert path_of(extractor, md) == "main.py"
+
+    def test_skips_nearer_path_of_wrong_language(self, extractor):
+        md = fenced("`main.py`\nAlso update `config.yaml`:")
+        assert path_of(extractor, md) == "main.py"
+
+    def test_no_path_when_nothing_fits(self, extractor):
+        assert path_of(extractor, fenced("Edit `config.yaml`:")) is None
+
+    def test_matching_language_is_accepted(self, extractor):
+        md = fenced("Edit `config.yaml`:", code="a: 1", info="yaml")
+        assert path_of(extractor, md) == "config.yaml"
+
+    def test_shell_block_ignores_data_files(self, extractor):
+        md = fenced(
+            "Install from `requirements.txt`:", code="pip install x", info="bash"
+        )
+        assert path_of(extractor, md) is None
+
+    def test_untagged_block_accepts_any_known_extension(self, extractor):
+        block = extractor.extract_code_blocks(
+            fenced("`requirements.txt`", code="flask", info="")
+        )[0]
+        assert block["file_path"] == "requirements.txt"
+        assert block["language"] == UNKNOWN
+
+
+# --------------------------------------------------------------------------- #
+# False positives
+# --------------------------------------------------------------------------- #
+class TestFalsePositives:
+    @pytest.mark.parametrize(
+        "intro, info",
+        [
+            ("Install Node.js first:", "javascript"),
+            ("See example.com for details, e.g. the docs:", "python"),
+            ("Requires Python 3.11 or newer:", "python"),
+            ("Run the script:", "python"),
+        ],
+    )
+    def test_prose_is_not_a_path(self, extractor, intro, info):
+        assert path_of(extractor, fenced(intro, info=info)) is None
+
+
+# --------------------------------------------------------------------------- #
+# Safety
+# --------------------------------------------------------------------------- #
+class TestSafety:
+    @pytest.mark.parametrize(
+        "unsafe",
+        [
+            "../../etc/passwd.py",
+            "src/../../secret.py",
+            "/etc/cron.py",
+            "~/hack.py",
+            r"C:\Users\me\x.py",
+            "https://example.com/app.py",
+        ],
+    )
+    def test_unsafe_paths_are_rejected(self, extractor, unsafe):
+        assert path_of(extractor, fenced(f"Save to `{unsafe}`:")) is None
+
+    def test_unsafe_path_does_not_hide_a_safe_one_above(self, extractor):
+        md = fenced("`src/ok.py`\nSave to `../../evil.py`:")
+        assert path_of(extractor, md) == "src/ok.py"
+
+
+# --------------------------------------------------------------------------- #
+# Stale / reused paths
+# --------------------------------------------------------------------------- #
+class TestNoStalePaths:
+    def test_path_is_not_reused_for_the_next_block(self, extractor):
+        md = "`a.py`\n```python\n1\n```\n```python\n2\n```"
+        paths = [b["file_path"] for b in extractor.extract_code_blocks(md)]
+        assert paths == ["a.py", None]
+
+    def test_path_is_not_carried_over_prose(self, extractor):
+        md = "`a.py`\n```python\n1\n```\nSome prose\n```python\n2\n```"
+        paths = [b["file_path"] for b in extractor.extract_code_blocks(md)]
+        assert paths == ["a.py", None]
+
+    def test_several_files_in_one_answer(self, extractor):
+        md = (
+            "### 1. `src/a.py`\n```python\nA = 1\n```\n"
+            "### 2. `src/b.py`\n```python\nB = 2\n```\n"
+            "### 3. `config.yaml`\n```yaml\nk: v\n```"
+        )
+        blocks = extractor.extract_code_blocks(md)
+        assert [b["file_path"] for b in blocks] == [
+            "src/a.py",
+            "src/b.py",
+            "config.yaml",
+        ]
+        assert [b["extension"] for b in blocks] == [".py", ".py", ".yaml"]
+
+
+# --------------------------------------------------------------------------- #
+# Info string
+# --------------------------------------------------------------------------- #
+class TestInfoString:
+    @pytest.mark.parametrize(
+        "info, expected",
+        [
+            ("python", ("python", None)),
+            ("Python", ("python", None)),
+            ("py", ("python", None)),
+            ("", ("text", None)),
+            ('python title="src/app.py"', ("python", "src/app.py")),
+            ("python filename=app.py", ("python", "app.py")),
+            ("python file='app.py'", ("python", "app.py")),
+            ("python:src/app.py", ("python", "src/app.py")),
+            (":app.py", ("text", "app.py")),
+            ('python title="A dumb example"', ("python", None)),
+            ("python title=../x.py", ("python", None)),
+        ],
+    )
+    def test_parse_info_string(self, extractor, info, expected):
+        assert extractor.parse_info_string(info) == expected
+
+    def test_info_string_beats_text_above(self, extractor):
+        md = fenced("File: `other.py`", info='python title="real.py"')
+        assert path_of(extractor, md) == "real.py"
+
+    def test_invalid_info_title_falls_back_to_text(self, extractor):
+        md = fenced("`app.py`", info='python title="A dumb example"')
+        assert path_of(extractor, md) == "app.py"
+
+
+# --------------------------------------------------------------------------- #
+# Code inside / around fences
+# --------------------------------------------------------------------------- #
+class TestBlockHandling:
+    def test_path_comment_inside_block_stays_code(self, extractor):
+        md = "```python\n# File Path: x.py\nprint(1)\n```"
+        block = extractor.extract_code_blocks(md)[0]
+        assert block["code"] == "# File Path: x.py\nprint(1)"
+        assert block["file_path"] is None
+
+    def test_unclosed_block_is_dropped_and_logged(self, extractor, caplog):
+        with caplog.at_level(logging.WARNING):
+            blocks = extractor.extract_code_blocks("```python\nprint(1)")
+        assert blocks == []
+        assert "Unclosed code block" in caplog.text
+
+    @pytest.mark.parametrize("body", ["", "\n"])
+    def test_empty_block_is_skipped(self, extractor, body):
+        assert extractor.extract_code_blocks(f"```python\n{body}```") == []
+
+    def test_detection_is_logged(self, extractor, caplog):
+        with caplog.at_level(logging.DEBUG):
+            extractor.extract_code_blocks(fenced("`src/app.py`"))
+        assert "src/app.py" in caplog.text
+
+    def test_rejects_invalid_lookback(self):
+        with pytest.raises(ValueError):
+            MarkdownCodeExtractor(max_lookback=0)
+
+
+# --------------------------------------------------------------------------- #
+# get_extension
+# --------------------------------------------------------------------------- #
+class TestGetExtension:
+    @pytest.mark.parametrize(
+        "language, path, expected",
+        [
+            ("python", None, ".py"),
+            ("py", "src/a.ts", ".ts"),  # path wins over language
+            ("python", "src\\a.pyi", ".pyi"),
+            ("python", "src/v1.2/Makefile", ".py"),  # dot in a folder name is ignored
+            ("text", None, ".txt"),
+            ("brainfuck", None, ""),
+        ],
+    )
+    def test_get_extension(self, extractor, language, path, expected):
+        assert extractor.get_extension(language, path) == expected
+
+
+# --------------------------------------------------------------------------- #
+# with_text / remove_code_blocks
+# --------------------------------------------------------------------------- #
+class TestTextModes:
+    MD = "Intro text\n\nFile Path: `a.py`\n```python\nprint(1)\n```\nOutro"
+
+    def test_with_text_interleaves_prose_and_hides_label_line(self, extractor):
+        blocks = extractor.extract_code_blocks(self.MD, with_text=True)
+        assert blocks == [
+            {
+                "code": "Intro text",
+                "language": "text",
+                "file_path": None,
+                "extension": ".txt",
+            },
+            {
+                "code": "print(1)",
+                "language": "python",
+                "file_path": "a.py",
+                "extension": ".py",
+            },
+            {
+                "code": "Outro",
+                "language": "text",
+                "file_path": None,
+                "extension": ".txt",
+            },
         ]
 
-        for markdown, expected_lang, expected_ext in cases:
-            with self.subTest(markdown=markdown):
-                blocks = self.extractor.extract_code_blocks(markdown)
-                self.assertEqual(len(blocks), 1)
-                self.assertCodeBlockEqual(
-                    blocks[0],
-                    code=blocks[0]["code"].strip(),
-                    expected_code=blocks[0]["code"].strip(),
-                    expected_lang=expected_lang,
-                    expected_ext=expected_ext,
-                )
+    def test_remove_hides_label_line(self, extractor):
+        assert extractor.remove_code_blocks(self.MD) == "Intro text\n\nOutro"
 
-    def test_no_language_defaults_to_text(self):
-        md = """```
-some plain content
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(len(blocks), 1)
-        self.assertCodeBlockEqual(blocks[0], "some plain content", "text", None, ".txt")
+    def test_remove_can_keep_label_line(self, extractor):
+        result = extractor.remove_code_blocks(self.MD, keep_file_paths=True)
+        assert result == "Intro text\n\nFile Path: `a.py`\nOutro"
 
-    def test_empty_language_tag(self):
-        md = """```
-hello
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(blocks[0]["language"], "text")
+    def test_sentence_mentioning_a_path_is_kept(self, extractor):
+        md = fenced("Update the main.py file as follows:")
+        assert path_of(extractor, md) == "main.py"
+        assert extractor.remove_code_blocks(md) == "Update the main.py file as follows:"
 
-
-class TestFilePathAssociation(TestMarkdownCodeExtractorBase):
-    """Tests File Path: ... pattern detection and association"""
-
-    def test_file_path_before_code_block(self):
-        md = """File Path: `src/utils.py`
-```python
-def hello():
-    pass
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(len(blocks), 1)
-        self.assertCodeBlockEqual(
-            blocks[0],
-            "def hello():\n    pass",
-            "python",
-            "src/utils.py",
-            ".py",
-        )
-
-    def test_file_path_with_backticks_optional(self):
-        md = """File Path: src/config.yml
-```yml
-port: 8080
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(blocks[0]["file_path"], "src/config.yml")
-        self.assertEqual(
-            blocks[0]["extension"], ".yml"
-        )  # or .yaml depending on your mapping
-
-    def test_multiple_blocks_with_different_paths(self):
-        md = """File Path: `app.py`
-```py
-print("app")
-```
-
-File Path: `utils/helpers.rb`
-```rb
-puts "helper"
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(len(blocks), 2)
-        self.assertEqual(blocks[0]["file_path"], "app.py")
-        self.assertEqual(blocks[1]["file_path"], "utils/helpers.rb")
-
-
-class TestMultipleCodeBlocksAndText(TestMarkdownCodeExtractorBase):
-    """Tests extraction of multiple blocks and text content"""
-
-    def test_multiple_code_blocks(self):
-        md = """Some intro text
-
-```js
-console.log("one")
-```
-
-Middle text
-
-```python
-print("two")
-```
-
-Final text"""
-        blocks = self.extractor.extract_code_blocks(md, with_text=False)
-        self.assertEqual(len(blocks), 2)
-
-        blocks_with_text = self.extractor.extract_code_blocks(md, with_text=True)
-        self.assertEqual(
-            len(blocks_with_text), 5
-        )  # intro + code + middle + code + final
-
-    def test_consecutive_code_blocks(self):
-        md = """```py
-a = 1
-```
-```js
-b = 2
-```
-```txt
-c = 3
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(len(blocks), 3)
-        self.assertEqual(blocks[0]["language"], "python")
-        self.assertEqual(blocks[1]["language"], "javascript")
-        self.assertEqual(blocks[2]["language"], "text")
-
-
-class TestRemoveCodeBlocks(TestMarkdownCodeExtractorBase):
-    """Tests the remove_code_blocks functionality"""
-
-    def test_remove_code_blocks_basic(self):
-        md = """Hello
-
-```python
-print("remove me")
-```
-
-World"""
-
-        cleaned = self.extractor.remove_code_blocks(md)
-        expected = """Hello
-
-World"""
-        self.assertEqual(cleaned.strip(), expected.strip())
-
-    def test_keep_file_paths_option(self):
-        md = """File Path: `script.py`
-```py
-print(1)
-```
-
-Some text"""
-
-        # Without keeping paths
-        cleaned_no_paths = self.extractor.remove_code_blocks(md, keep_file_paths=False)
-        self.assertNotIn("File Path", cleaned_no_paths)
-
-        # With keeping paths
-        cleaned_with_paths = self.extractor.remove_code_blocks(md, keep_file_paths=True)
-        self.assertIn("File Path: `script.py`", cleaned_with_paths)
-
-
-class TestEdgeCases(TestMarkdownCodeExtractorBase):
-    """Edge cases and robustness"""
-
-    def test_empty_markdown(self):
-        blocks = self.extractor.extract_code_blocks("")
-        self.assertEqual(blocks, [])
-
-    def test_only_text_no_code(self):
-        md = "Just some\ntext content"
-        blocks = self.extractor.extract_code_blocks(md, with_text=True)
-        self.assertEqual(len(blocks), 1)
-        self.assertEqual(blocks[0]["language"], "text")
-
-    def test_code_block_with_empty_lines(self):
-        md = """```python
-
-print("hi")
-
-
-
-x = 10
-```"""
-        blocks = self.extractor.extract_code_blocks(md)
-        self.assertEqual(
-            blocks[0]["code"].count("\n"), 5
-        )  # preserves internal newlines
-
-    def test_code_block_inside_text_with_backticks(self):
-        md = """Some text with ```inline
-
-```js
-real block
-```"""
-        blocks = self.extractor.extract_code_blocks(md, with_text=False)
-        self.assertEqual(len(blocks), 1)
-        self.assertEqual(blocks[0]["language"], "javascript")
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_heading_mentioning_a_path_is_kept(self, extractor):
+        md = fenced("### Step 1: Create `a.py`")
+        assert path_of(extractor, md) == "a.py"
+        assert extractor.remove_code_blocks(md) == "### Step 1: Create `a.py`"
