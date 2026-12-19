@@ -47,15 +47,27 @@ def separate_ngram_lines(
 
 
 def extract_ngrams(
-    texts: Union[str, List[str]], min_words: int = 1, max_words: int = 1
+    texts: Union[str, List[str]], min_words: int = 1, max_words: Optional[int] = None
 ) -> list[str]:
+    """Extract n-grams from texts.
+
+    Args:
+        texts: Input text(s)
+        min_words: Minimum number of words in n-grams
+        max_words: Maximum number of words in n-grams. If None, uses min_words.
+
+    Returns:
+        List of n-grams
+    """
     if isinstance(texts, str):
         texts = [texts]
     lines = separate_ngram_lines(texts)
     ngrams: list[str] = []
     for line in lines:
         n_min = min_words
-        n_max = max_words
+        # Handle None max_words by using min_words as default
+        n_max = max_words if max_words is not None else min_words
+
         if n_max > n_min:
             for n_val in range(n_min, n_max + 1):
                 ngrams.extend(get_words(line, n_val))
@@ -105,7 +117,7 @@ def count_ngrams(
         texts: Input text(s)
         min_words: Minimum number of words in n-grams
         min_count: Minimum frequency threshold (number of texts containing the n-gram)
-        max_words: Maximum number of words in n-grams
+        max_words: Maximum number of words in n-grams. If None, uses min_words.
         from_start: If True, only extract n-grams from the start of each line
         case_sensitive: If False, convert texts to lowercase
         include_percentage: If True, return dict with 'count' and 'percentage' keys
@@ -132,8 +144,9 @@ def count_ngrams(
     if total_docs == 0:
         return {}
 
-    if not max_words:
-        max_words = max((count_words(text) for text in valid_texts), default=1)
+    # Set max_words to min_words if None
+    if max_words is None:
+        max_words = min_words
 
     # Count n-grams by text occurrence (unique per text)
     ngram_text_counter: Counter = Counter()
@@ -252,7 +265,7 @@ def count_ngrams_with_texts(
         texts: List of input texts to analyze.
         min_words: Minimum number of words in n-grams.
         min_count: Minimum frequency threshold (number of texts containing the n-gram).
-        max_words: Maximum number of words in n-grams (optional).
+        max_words: Maximum number of words in n-grams. If None, uses min_words.
         include_percentage: If True, include percentage of document occurrence.
 
     Returns:
@@ -274,6 +287,10 @@ def count_ngrams_with_texts(
 
     if total_docs == 0:
         return []
+
+    # Set max_words to min_words if None
+    if max_words is None:
+        max_words = min_words
 
     # Track both document occurrence and total count
     ngrams_dict: Dict[str, Dict[str, Union[int, Set[int]]]] = defaultdict(
@@ -540,7 +557,7 @@ def get_ngrams_by_range(
     texts: Union[str, List[str]],
     min_words: int,
     count: Optional[Union[int, Tuple[int, int]]] = None,
-    max_words: int = 1,
+    max_words: Optional[int] = None,
     show_count: bool = False,
     include_percentage: bool = False,
 ) -> Union[List[str], List[Dict[str, Union[str, int, float]]]]:
@@ -551,7 +568,7 @@ def get_ngrams_by_range(
         texts: Input text(s)
         min_words: Minimum number of words in n-grams
         count: Filter by minimum count or count range (number of texts containing the n-gram)
-        max_words: Maximum number of words in n-grams
+        max_words: Maximum number of words in n-grams. If None, uses min_words.
         show_count: If True, return dictionaries with count information
         include_percentage: If True and show_count=True, include percentage of document occurrence
 
@@ -567,6 +584,10 @@ def get_ngrams_by_range(
 
     if total_docs == 0:
         return []
+
+    # Set max_words to min_words if None
+    if max_words is None:
+        max_words = min_words
 
     # Count n-grams by text occurrence
     ngram_text_counter: Counter = Counter()
