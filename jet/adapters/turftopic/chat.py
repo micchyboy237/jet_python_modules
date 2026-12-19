@@ -1,6 +1,6 @@
 from typing import Optional
 
-from jet.adapters.llama_cpp.config import LLM_MODEL
+from jet.adapters.llama_cpp.config import LLM_MODEL_LG
 from jet.adapters.llama_cpp.llm_utils import chat
 from rich.console import Console
 from turftopic.analyzers.base import Analyzer
@@ -13,7 +13,7 @@ class LlamaCppAnalyzer(Analyzer):
 
     def __init__(
         self,
-        model_name: str = LLM_MODEL,
+        model_name: str = LLM_MODEL_LG,
         context: Optional[str] = None,
         use_summaries: bool = False,
         system_prompt: Optional[str] = None,

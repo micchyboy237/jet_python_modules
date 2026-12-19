@@ -1,14 +1,16 @@
 """Extract code blocks from Markdown (a file or plain text) and save everything under OUTPUT_DIR.
 
 Layout of OUTPUT_DIR:
-    input/<name>       copy of the input Markdown ("input.md" when text was passed)
-    blocks/NN_<name>   one file per extracted code block
-    text_only.md       the Markdown with the code blocks removed
-    summary.json       metadata for every extracted block
+    input/<name>                    copy of the input Markdown ("input.md" when text was passed)
+    blocks/NN_<name>                one file per extracted code block (default)
+    <detected_paths>/               files saved at detected paths (with --save-at-detected-paths)
+    text_only.md                    the Markdown with the code blocks removed
+    summary.json                    metadata for every extracted block
 
 Usage:
     python -m jet.code.main.main_markdown_code_extractor answer.md
     python -m jet.code.main.main_markdown_code_extractor "$(cat answer.md)" --with-text
+    python -m jet.code.main.main_markdown_code_extractor answer.md --save-at-detected-paths
 """
 
 import argparse
@@ -31,6 +33,9 @@ console = Console(soft_wrap=True)
 error_console = Console(stderr=True, soft_wrap=True)
 
 OUTPUT_DIR = Path(__file__).parent / "generated" / Path(__file__).stem
+shutil.rmtree(OUTPUT_DIR, ignore_errors=True)
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
 MAX_NAME_LENGTH = 40  # longest file name shown in the final listing
 INLINE_INPUT_NAME = "input.md"
 
@@ -65,6 +70,12 @@ def get_args() -> argparse.Namespace:
         type=int,
         default=DEFAULT_MAX_LOOKBACK,
         help="Non-blank lines above a block searched for its file path (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--save-at-detected-paths",
+        action="store_true",
+        default=False,
+        help="Save code blocks at their detected file paths instead of auto-generated names in blocks/.",
     )
     parser.add_argument(
         "-v",
@@ -111,6 +122,15 @@ def block_file_name(index: int, block: CodeBlock) -> str:
     return f"{index:02d}_{base}"
 
 
+def _is_safe_path(target: Path, base_dir: Path) -> bool:
+    """Check if target path is safely within base_dir (no path traversal)."""
+    try:
+        target.resolve().relative_to(base_dir.resolve())
+        return True
+    except ValueError:
+        return False
+
+
 def save_input(source: str, input_file: Path | None, output_dir: Path) -> Path:
     input_dir = output_dir / "input"
     input_dir.mkdir(parents=True, exist_ok=True)
@@ -130,25 +150,99 @@ def save_input(source: str, input_file: Path | None, output_dir: Path) -> Path:
 
 
 def save_blocks(
-    blocks: list[CodeBlock], output_dir: Path, verbose: bool = False
+    blocks: list[CodeBlock],
+    output_dir: Path,
+    verbose: bool = False,
+    save_at_detected_paths: bool = False,
 ) -> list[tuple[CodeBlock, Path]]:
-    blocks_dir = output_dir / "blocks"
-    blocks_dir.mkdir(parents=True, exist_ok=True)
+    """Save code blocks to files.
 
-    saved: list[tuple[CodeBlock, Path]] = []
-    for index, block in enumerate(blocks, start=1):
-        target = blocks_dir / block_file_name(index, block)
-        target.write_text(block["code"] + "\n", encoding="utf-8")
-        if verbose:
-            console.print(
-                f"[dim]Block {index} ({escape(block['language'])}, "
-                f"path={escape(repr(block['file_path']))}) -> {escape(target.name)}[/dim]"
-            )
-        saved.append((block, target))
+    Args:
+        blocks: List of code blocks to save
+        output_dir: Directory to save files in
+        verbose: Whether to print verbose output
+        save_at_detected_paths: If True, save at detected file_path; otherwise use auto-generated names in blocks/
 
-    console.print(
-        f"[green]Saved[/green] {len(saved)} code block file(s) in {escape(str(blocks_dir))}"
-    )
+    Returns:
+        List of tuples (CodeBlock, saved_file_path)
+    """
+    if save_at_detected_paths:
+        # Save at detected paths directly in output_dir
+        saved: list[tuple[CodeBlock, Path]] = []
+        path_usage_count: dict[str, int] = {}  # Track how many times each path is used
+
+        for index, block in enumerate(blocks, start=1):
+            detected_path = block.get("file_path")
+
+            if detected_path:
+                # Try to save at detected path
+                target = output_dir / detected_path
+
+                # Security check: ensure path doesn't escape output_dir
+                if not _is_safe_path(target, output_dir):
+                    if verbose:
+                        error_console.print(
+                            f"[yellow]Warning:[/yellow] Skipping unsafe path for block {index}: "
+                            f"{escape(detected_path)}"
+                        )
+                    # Fallback to auto-generated name in blocks/
+                    blocks_dir = output_dir / "blocks"
+                    blocks_dir.mkdir(parents=True, exist_ok=True)
+                    target = blocks_dir / block_file_name(index, block)
+                else:
+                    # Handle conflicts: if path already used, append counter
+                    if detected_path in path_usage_count:
+                        path_usage_count[detected_path] += 1
+                        count = path_usage_count[detected_path]
+                        stem = target.stem
+                        suffix = target.suffix
+                        target = target.with_name(f"{stem}_{count}{suffix}")
+                    else:
+                        path_usage_count[detected_path] = 1
+
+                    # Create parent directories
+                    target.parent.mkdir(parents=True, exist_ok=True)
+            else:
+                # No detected path, use auto-generated name in blocks/
+                blocks_dir = output_dir / "blocks"
+                blocks_dir.mkdir(parents=True, exist_ok=True)
+                target = blocks_dir / block_file_name(index, block)
+
+            # Write the code
+            target.write_text(block["code"] + "\n", encoding="utf-8")
+
+            if verbose:
+                rel_path = target.relative_to(output_dir)
+                console.print(
+                    f"[dim]Block {index} ({escape(block['language'])}, "
+                    f"path={escape(repr(block['file_path']))}) -> {escape(str(rel_path))}[/dim]"
+                )
+            saved.append((block, target))
+
+        console.print(
+            f"[green]Saved[/green] {len(saved)} code block file(s) "
+            f"(at detected paths where available)"
+        )
+    else:
+        # Original behavior: save all in blocks/ directory
+        blocks_dir = output_dir / "blocks"
+        blocks_dir.mkdir(parents=True, exist_ok=True)
+
+        saved: list[tuple[CodeBlock, Path]] = []
+        for index, block in enumerate(blocks, start=1):
+            target = blocks_dir / block_file_name(index, block)
+            target.write_text(block["code"] + "\n", encoding="utf-8")
+            if verbose:
+                console.print(
+                    f"[dim]Block {index} ({escape(block['language'])}, "
+                    f"path={escape(repr(block['file_path']))}) -> {escape(target.name)}[/dim]"
+                )
+            saved.append((block, target))
+
+        console.print(
+            f"[green]Saved[/green] {len(saved)} code block file(s) in {escape(str(blocks_dir))}"
+        )
+
     return saved
 
 
@@ -224,7 +318,12 @@ def main() -> None:
 
     output_dir.mkdir(parents=True, exist_ok=True)
     input_saved = save_input(args.source, input_file, output_dir)
-    block_files = save_blocks(blocks, output_dir, verbose=args.verbose)
+    block_files = save_blocks(
+        blocks,
+        output_dir,
+        verbose=args.verbose,
+        save_at_detected_paths=args.save_at_detected_paths,
+    )
     text_saved = save_text_only(text_only, output_dir)
     summary_saved = save_summary(input_file, input_saved, block_files, output_dir)
 
