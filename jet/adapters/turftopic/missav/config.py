@@ -1,4 +1,4 @@
-from jet.adapters.llama_cpp.config import LLM_MODEL_LG
+from jet.adapters.llama_cpp.config import EMBED_MODEL_LG, LLM_MODEL_LG
 
 LLM_MODEL_NAME = LLM_MODEL_LG
 
@@ -25,3 +25,5 @@ LLM_SUMMARY_PROMPT = None
 LLM_NAMER_PROMPT = None
 
 LLM_DESCRIPTION_PROMPT = None
+
+MISSAV_EMBED_MODEL = EMBED_MODEL_LG

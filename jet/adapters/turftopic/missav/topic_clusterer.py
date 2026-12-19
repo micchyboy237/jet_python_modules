@@ -5,7 +5,6 @@ from typing import List, Optional
 import numpy as np
 import pandas as pd
 from jet.adapters.llama_cpp.chunking_utils import truncate_texts
-from jet.adapters.llama_cpp.config import EMBED_MODEL
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
 from jet.adapters.turftopic.embed import LlamaCppEncoder
 from jet.adapters.turftopic.missav.config import (
@@ -16,6 +15,7 @@ from jet.adapters.turftopic.missav.config import (
     LLM_SUMMARY_PROMPT,
     LLM_SYSTEM_PROMPT,
     LLM_USE_SUMMARIES,
+    MISSAV_EMBED_MODEL,
 )
 from jet.adapters.turftopic.missav.services import get_missav_video_records_by_code
 from jet.adapters.turftopic.missav.types import (
@@ -55,6 +55,7 @@ def cluster_topics(
     top_k: int = 10,
     no_llm: bool = False,
     representative_top_k: Optional[int] = None,
+    embed_model: str = MISSAV_EMBED_MODEL,
 ) -> ClusterTopicsResult:
     """
     Extracts KeyNMF topics from MissAV documents.
@@ -68,6 +69,7 @@ def cluster_topics(
         top_k: Number of top words per topic.
         no_llm: Disable LLM-based topic naming.
         representative_top_k: Number of representative documents per topic.
+        embed_model: Embedding model to use. Defaults to MISSAV_EMBED_MODEL from config.
 
     Returns:
         A ClusterTopicsResult dictionary containing all modeling results and visualizations.
@@ -80,7 +82,7 @@ def cluster_topics(
 
     truncated = truncate_texts(
         long_texts,
-        model=EMBED_MODEL,
+        model=embed_model,
         max_tokens=150,
         strict_sentences=True,
     )
@@ -137,7 +139,7 @@ def cluster_topics(
     vectorizer = EntityFreeVectorizer("en_core_web_sm")
 
     console.print("Initializing LlamaCppEncoder...")
-    encoder = LlamaCppEncoder(model=EMBED_MODEL, batch_size=128)
+    encoder = LlamaCppEncoder(model=embed_model, batch_size=128)
 
     console.print(f"Fitting KeyNMF model with {n_topics} topics...")
     model = KeyNMF(
