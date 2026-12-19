@@ -2,23 +2,65 @@
 Demo 06: Guardrails
 Shows how to add input and output validation to agents.
 """
-from openai import AsyncOpenAI
-from agents import Agent, Runner, InputGuardrail, OutputGuardrail, GuardrailFunctionOutput, set_tracing_disabled
+
+from agents import (
+    Agent,
+    GuardrailFunctionOutput,
+    InputGuardrail,
+    OutputGuardrail,
+    Runner,
+    set_tracing_disabled,
+)
+from jet.adapters.llama_cpp.config import LLM_BASE_URL, LLM_MODEL_LG
+from jet.adapters.llama_cpp.factory import get_async_llm_client
 
 # 1. Setup
-client = AsyncOpenAI(base_url="http://localhost:8080/v1", api_key="x")
+client = get_async_llm_client(LLM_BASE_URL)
 set_tracing_disabled(True)
+
 
 # 2. Define Guardrails
 def no_politics_guardrail(ctx, input_data) -> GuardrailFunctionOutput:
     """Block inputs related to politics."""
     if "politics" in input_data.lower() or "election" in input_data.lower():
         return GuardrailFunctionOutput(
-            output_info="Political topics are not allowed.",
-            tripwire_triggered=True
+            output_info="Political topics are not allowed.", tripwire_triggered=True
         )
     return GuardrailFunctionOutput(output_info=None, tripwire_triggered=False)
 
+
 def no_code_in_output_guardrail(ctx, output_data) -> GuardrailFunctionOutput:
     """Block outputs containing code blocks."""
-    if "
+    if "```" in str(output_data):
+        return GuardrailFunctionOutput(
+            output_info="Code output is not allowed.", tripwire_triggered=True
+        )
+    return GuardrailFunctionOutput(output_info=None, tripwire_triggered=False)
+
+
+# 3. Create Agent with Guardrails
+agent = Agent(
+    name="SafeAssistant",
+    instructions="You are a helpful assistant. Do not discuss politics.",
+    input_guardrails=[InputGuardrail(guardrail_function=no_politics_guardrail)],
+    output_guardrails=[OutputGuardrail(guardrail_function=no_code_in_output_guardrail)],
+    model=LLM_MODEL_LG,
+)
+
+# 4. Run Agent
+if __name__ == "__main__":
+    # Test 1: Normal input
+    print("--- Normal Input ---")
+    try:
+        res1 = Runner.run_sync(agent, "What is the weather like?")
+        print(f"Success: {res1.final_output}")
+    except Exception as e:
+        print(f"Error: {e}")
+
+    # Test 2: Triggered input guardrail
+    print("\n--- Political Input (Should Fail) ---")
+    try:
+        res2 = Runner.run_sync(agent, "Tell me about the election.")
+        print(f"Success: {res2.final_output}")
+    except Exception as e:
+        print(f"Guardrail Triggered: {e}")

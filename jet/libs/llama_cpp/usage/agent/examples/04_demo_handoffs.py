@@ -2,24 +2,26 @@
 Demo 04: Agent Handoffs
 Shows how to create a triage agent that delegates to specialized agents.
 """
-from openai import AsyncOpenAI
+
 from agents import Agent, Runner, set_tracing_disabled
+from jet.adapters.llama_cpp.config import LLM_BASE_URL, LLM_MODEL_LG
+from jet.adapters.llama_cpp.factory import get_async_llm_client
 
 # 1. Setup
-client = AsyncOpenAI(base_url="http://localhost:8080/v1", api_key="x")
+client = get_async_llm_client(LLM_BASE_URL)
 set_tracing_disabled(True)
 
 # 2. Define Specialized Agents
 coding_agent = Agent(
     name="Coder",
     instructions="You are a Python expert. Write clean, efficient code.",
-    model=None  # Uses default client/model
+    model=LLM_MODEL_LG,
 )
 
 writing_agent = Agent(
     name="Writer",
     instructions="You are a creative writer. Use engaging language.",
-    model=None
+    model=LLM_MODEL_LG,
 )
 
 # 3. Define Triage Agent
@@ -31,7 +33,8 @@ triage_agent = Agent(
     - If the user asks for stories, poems, or creative writing, hand off to 'Writer'.
     - Otherwise, answer yourself.
     """,
-    handoffs=[coding_agent, writing_agent]
+    handoffs=[coding_agent, writing_agent],
+    model=LLM_MODEL_LG,
 )
 
 # 4. Run Workflow
