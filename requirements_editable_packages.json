@@ -20,6 +20,11 @@
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/Utils/codependpy"
     },
     {
+        "name": "Crawl4AI",
+        "version": "0.9.6",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/crawl4ai"
+    },
+    {
         "name": "datasketch",
         "version": "2.0.0",
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datasketch"
