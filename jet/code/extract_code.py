@@ -77,19 +77,71 @@ class CodeBlockParser(ABC):
 
 class CommentPathParser(CodeBlockParser):
     COMMENT_PATTERNS = {
-        "python": r"#\s*(/.+?)\s*\n",
-        "javascript": r"//\s*(/.+?)\s*\n",
-        "js": r"//\s*(/.+?)\s*\n",
-        "typescript": r"//\s*(/.+?)\s*\n",
-        "css": r"/\*\s*(/.+?)\s*\*/",
-        "html": r"<!--\s*(/.+?)\s*-->",
-        "java": r"//\s*(/.+?)\s*\n",
-        "cpp": r"//\s*(/.+?)\s*\n",
-        "rust": r"//\s*(/.+?)\s*\n",
-        "go": r"//\s*(/.+?)\s*\n",
-        "sql": r"--\s*(/.+?)\s*\n",
-        "bash": r"#\s*(/.+?)\s*\n",
+        "python": [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
+        "javascript": [
+            r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$",
+            r"/\*\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*\*/",
+        ],
+        "js": [
+            r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$",
+            r"/\*\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*\*/",
+        ],
+        "typescript": [
+            r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$",
+            r"/\*\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*\*/",
+        ],
+        "css": [r"/\*\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*\*/"],
+        "html": [r"<!--\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*-->"],
+        "java": [
+            r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$",
+            r"/\*\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*\*/",
+        ],
+        "cpp": [
+            r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$",
+            r"/\*\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*\*/",
+        ],
+        "rust": [r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
+        "go": [r"//\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
+        "sql": [r"--\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
+        "bash": [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
+        "shell": [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
     }
+
+    FILE_EXTENSIONS = [
+        r"\.py",
+        r"\.js",
+        r"\.jsx",
+        r"\.ts",
+        r"\.tsx",
+        r"\.html",
+        r"\.htm",
+        r"\.css",
+        r"\.scss",
+        r"\.sass",
+        r"\.java",
+        r"\.cpp",
+        r"\.cc",
+        r"\.cxx",
+        r"\.c",
+        r"\.h",
+        r"\.rs",
+        r"\.go",
+        r"\.rb",
+        r"\.php",
+        r"\.sql",
+        r"\.md",
+        r"\.json",
+        r"\.yaml",
+        r"\.yml",
+        r"\.xml",
+        r"\.sh",
+        r"\.bash",
+        r"\.zsh",
+        r"\.ps1",
+        r"\.swift",
+        r"\.kt",
+        r"\.scala",
+    ]
 
     @property
     def name(self) -> str:
@@ -99,27 +151,60 @@ class CommentPathParser(CodeBlockParser):
         pattern = r"```(\w+)\s*\n(.*?)```"
         matches = re.finditer(pattern, text, re.DOTALL)
         blocks = []
+
+        ext_pattern_str = "|".join(self.FILE_EXTENSIONS)
+        path_regex = re.compile(
+            rf"[`*_]*(?P<path>[A-Za-z0-9_./\\-]+?(?:{ext_pattern_str}))[`*_]*",
+            re.IGNORECASE,
+        )
+
         for match in matches:
             language = match.group(1).lower()
             content = match.group(2)
-            comment_regex = self.COMMENT_PATTERNS.get(language, r"#\s*(/.+?)\s*\n")
-            lines = content.split("\n", 1)
-            if lines:
-                first_line = lines[0]
-                path_match = re.match(comment_regex, first_line + "\n")
-                if path_match:
-                    file_path_comment = path_match.group(1).strip()
-                    code_content = lines[1].strip() if len(lines) > 1 else ""
-                    resolved_path = self._resolve_path(file_path_comment, base_dir)
-                    logger.debug(f"CommentPathParser found: {resolved_path}")
-                    blocks.append(
-                        CodeBlock(
-                            file_path=resolved_path,
-                            code_content=code_content,
-                            language=language,
-                            parser_name=self.name,
+
+            comment_patterns = self.COMMENT_PATTERNS.get(
+                language, [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"]
+            )
+
+            file_path_comment = None
+
+            lines = content.split("\n")
+            for line in lines:
+                for comment_pattern in comment_patterns:
+                    path_match = re.search(comment_pattern, line)
+                    if path_match:
+                        extracted_path = (
+                            path_match.group(1)
+                            if path_match.lastindex
+                            else path_match.group(0)
                         )
+                        cleaned_path = extracted_path.strip().lstrip("/")
+                        file_path_comment = cleaned_path
+                        break
+                if file_path_comment:
+                    break
+
+            if not file_path_comment:
+                for line in lines:
+                    path_match = path_regex.search(line)
+                    if path_match:
+                        file_path_comment = path_match.group("path")
+                        break
+
+            if file_path_comment:
+                resolved_path = self._resolve_path(file_path_comment, base_dir)
+                code_content = content.strip()
+
+                logger.debug(f"CommentPathParser found: {resolved_path}")
+                blocks.append(
+                    CodeBlock(
+                        file_path=resolved_path,
+                        code_content=code_content,
+                        language=language,
+                        parser_name=self.name,
                     )
+                )
+
         return blocks
 
 

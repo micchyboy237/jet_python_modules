@@ -6,7 +6,7 @@ Usage:
     python streaming_crawl_with_llm_query.py https://example.com
 
     # Crawl with LLM extraction query
-    python streaming_crawl_with_llm_query.py https://example.com "Extract all product names and prices"
+    python streaming_crawl_with_llm_query.py https://example.com -q "Extract all product names and prices"
 
     # Filtered crawl with custom depth and domain restrictions
     python streaming_crawl_with_llm_query.py https://example.com -d 3 -p 50 -a example.com cdn.example.com -t text/html application/json
@@ -143,8 +143,9 @@ if __name__ == "__main__":
         help="Root URL to crawl (required)",
     )
     parser.add_argument(
-        "query",
-        nargs="?",
+        "--query",
+        "-q",
+        type=str,
         default=None,
         help="Optional query string for LLM extraction (e.g., a question, or extraction instruction).",
     )

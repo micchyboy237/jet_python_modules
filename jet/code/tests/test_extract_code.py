@@ -99,24 +99,78 @@ class TestCommentPathParser(unittest.TestCase):
         text = "```python\n# /src/main.py\nprint('hello')\n```"
         blocks = self.parser.parse(text)
         self.assertEqual(len(blocks), 1)
-        self.assertEqual(blocks[0].file_path, "/src/main.py")
+        self.assertEqual(blocks[0].file_path, "src/main.py")
 
-    def test_js_comment(self):
+    def test_python_comment_with_file_prefix(self):
+        text = "```python\n# file: src/main.py\nprint('hello')\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "src/main.py")
+
+    def test_js_comment_single_line(self):
         text = "```javascript\n// /lib/utils.js\nexport const a = 1;\n```"
         blocks = self.parser.parse(text)
         self.assertEqual(len(blocks), 1)
-        self.assertEqual(blocks[0].file_path, "/lib/utils.js")
+        self.assertEqual(blocks[0].file_path, "lib/utils.js")
+
+    def test_js_comment_block(self):
+        text = "```javascript\n/* /lib/utils.js */\nexport const a = 1;\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "lib/utils.js")
 
     def test_html_comment(self):
         text = "```html\n<!-- /index.html -->\n<html></html>\n```"
         blocks = self.parser.parse(text)
         self.assertEqual(len(blocks), 1)
-        self.assertEqual(blocks[0].file_path, "/index.html")
+        self.assertEqual(blocks[0].file_path, "index.html")
+
+    def test_css_comment(self):
+        text = "```css\n/* styles/main.css */\nbody { color: red; }\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "styles/main.css")
 
     def test_no_comment_path(self):
         text = "```python\nprint('no path')\n```"
         blocks = self.parser.parse(text)
         self.assertEqual(len(blocks), 0)
+
+    def test_path_in_middle_of_code(self):
+        text = "```python\nimport os\n# app.py\nprint('hello')\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "app.py")
+
+    def test_relative_path_without_leading_slash(self):
+        text = "```python\n# src/main.py\nprint('hello')\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "src/main.py")
+
+    def test_typescript_comment(self):
+        text = "```typescript\n// components/Button.tsx\nexport const Button = () => {};\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "components/Button.tsx")
+
+    def test_rust_comment(self):
+        text = "```rust\n// src/main.rs\nfn main() {}\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "src/main.rs")
+
+    def test_sql_comment(self):
+        text = "```sql\n-- queries/users.sql\nSELECT * FROM users;\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "queries/users.sql")
+
+    def test_bash_comment(self):
+        text = "```bash\n# scripts/deploy.sh\necho 'deploying'\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "scripts/deploy.sh")
 
 
 class TestExtractorEngine(unittest.TestCase):
