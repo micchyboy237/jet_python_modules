@@ -175,10 +175,16 @@ class FlexibleHeadingPathParser(CodeBlockParser):
             return []
 
         ext_pattern_str = "|".join(self.FILE_EXTENSIONS)
-        heading_regex = re.compile(
-            rf"^#{{1,6}}\s+(?:[*_`]+)?\s*"
-            rf"([^\n]*?(?:{ext_pattern_str})[^\n]*?)"
-            rf"\s*(?:[*_`]+)?\s*$"
+
+        # Any markdown heading line (level 1–6).
+        heading_line_re = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+
+        # A path-like token ending in a known extension. Body characters exclude
+        # whitespace, backticks, asterisks, underscores, and colons so that prose
+        # such as "3. Entry Point: `app.js`" only captures "app.js".
+        filename_token_re = re.compile(
+            rf"[`*_]*(?P<path>[A-Za-z0-9_./\\-]+?(?:{ext_pattern_str}))[`*_]*",
+            re.IGNORECASE,
         )
 
         for code_match in code_matches:
@@ -186,21 +192,20 @@ class FlexibleHeadingPathParser(CodeBlockParser):
             language = code_match.group(1).lower() if code_match.group(1) else "unknown"
             code_content = code_match.group(2).strip()
 
-            preceding_text = text[:code_start_pos]
-            preceding_lines = preceding_text.splitlines()
+            preceding_lines = text[:code_start_pos].splitlines()
 
             found_filename = None
             for line_content in reversed(preceding_lines):
-                match = heading_regex.match(line_content.strip())
-                if match:
-                    raw_filename = match.group(1).strip()
-                    cleaned_filename = self._clean_filename(raw_filename)
-                    if cleaned_filename:
-                        found_filename = cleaned_filename
-                        logger.debug(
-                            f"Found heading '{line_content.strip()}' -> '{cleaned_filename}'"
-                        )
-                        break
+                hm = heading_line_re.match(line_content.strip())
+                if not hm:
+                    continue
+                fm = filename_token_re.search(hm.group(1))
+                if fm:
+                    found_filename = fm.group("path")
+                    logger.debug(
+                        f"Found heading '{line_content.strip()}' -> '{found_filename}'"
+                    )
+                    break
 
             if found_filename:
                 resolved_path = self._resolve_path(found_filename, base_dir)
@@ -219,6 +224,7 @@ class FlexibleHeadingPathParser(CodeBlockParser):
         return blocks
 
     def _clean_filename(self, raw: str) -> str:
+        """Legacy helper; parse() now extracts the filename token directly."""
         cleaned = raw.strip()
         cleaned = re.sub(r"^[*_`]+", "", cleaned)
         cleaned = re.sub(r"[*_`]+$", "", cleaned)

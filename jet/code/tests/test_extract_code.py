@@ -58,6 +58,38 @@ class TestFlexibleHeadingPathParser(unittest.TestCase):
         blocks = self.parser.parse(text)
         self.assertEqual(len(blocks), 0)
 
+    def test_heading_with_numbered_prose(self):
+        text = "### 3. Entry Point: `app.js`\n\n```javascript\nconsole.log('hi');\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "app.js")
+
+    def test_heading_with_action_prose(self):
+        text = "### 4. Updated `index.html`\n\n```html\n<html></html>\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "index.html")
+
+    def test_heading_with_bold_prose(self):
+        text = (
+            "### Step 2: **src/config.ts**\n\n```typescript\nexport const x = 1;\n```"
+        )
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "src/config.ts")
+
+    def test_heading_prose_only_filename_in_backticks(self):
+        text = "### Create the file `packages/api/routes.py`\n\n```python\napp = 1\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "packages/api/routes.py")
+
+    def test_heading_filename_no_emphasis_with_prose(self):
+        text = "### Update styles/main.css for layout\n\n```css\nbody {}\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "styles/main.css")
+
 
 class TestCommentPathParser(unittest.TestCase):
     def setUp(self):
