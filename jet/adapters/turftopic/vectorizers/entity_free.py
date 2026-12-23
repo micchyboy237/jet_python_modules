@@ -15,8 +15,8 @@ class EntityFreeVectorizer(CountVectorizer):
     ----------
     nlp : spacy.Language or str, default "en_core_web_sm"
         A Spacy pipeline or its name.
-    include_pos : set of str, default {"NOUN", "PROPN", "ADJ", "VERB"}
-        Parts of speech to include. Common choices: "NOUN", "PROPN", "ADJ", "VERB".
+    include_pos : set of str, default {"NOUN", "PROPN"}
+        Parts of speech to include. Common choices: "NOUN", "PROPN".
     exclude_ent_types : set of str, default {"PERSON", "GPE", "LOC", "DATE", "TIME", "PERCENT", "MONEY", "QUANTITY", "ORDINAL", "CARDINAL"}
         Named entity types to exclude. Keep empty set {} to include all entities.
         Common types to exclude: "PERSON", "GPE" (Geopolitical Entity), "DATE", etc.
@@ -58,7 +58,7 @@ class EntityFreeVectorizer(CountVectorizer):
             self._nlp = nlp
 
         # Default POS tags to include: Nouns, Proper Nouns, Adjectives, and Verbs
-        self.include_pos = include_pos or {"NOUN", "PROPN", "ADJ", "VERB"}
+        self.include_pos = include_pos or {"NOUN", "PROPN"}
 
         # Default entity types to exclude: Common noise entities
         self.exclude_ent_types = exclude_ent_types or {
