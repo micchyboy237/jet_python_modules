@@ -1,9 +1,9 @@
-from jet.adapters.llama_cpp.similarity_utils import find_similar_words_accurate
+from jet.adapters.llama_cpp.similarity_utils import find_similar_texts_accurate
 
 if __name__ == "__main__":
     # Test data
-    input_words = ["husband", "wife", "mother", "son"]
-    base_words = [
+    input_texts = ["husband", "wife", "mother", "son"]
+    base_texts = [
         "husband",
         "one",
         "day",
@@ -858,15 +858,15 @@ if __name__ == "__main__":
     ]
 
     print("Finding similar words...\n")
-    results = find_similar_words_accurate(
-        input_words=input_words,
-        base_words=base_words,
+    results = find_similar_texts_accurate(
+        input_texts=input_texts,
+        base_texts=base_texts,
         top_n=5,
         threshold=0.4,
         model_name="nomic-v2-moe",
     )
 
     for result in results:
-        print(f"\n{result['input_word'].upper()}:")
-        for similar in result["similar_words"]:
-            print(f"  {similar['word']}: {similar['score']:.3f}")
+        print(f"\n{result['input_text'].upper()}:")
+        for similar in result["similar_texts"]:
+            print(f"  {similar['text']}: {similar['score']:.3f}")
