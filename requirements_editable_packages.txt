@@ -20,4 +20,4 @@ openai==3.74.1
 openai-agents==0.28.0
 qdrant-client==1.20.0
 searxng==2026.8.4+c63835bd2
-turftopic==0.30.0
+turftopic==0.33.1

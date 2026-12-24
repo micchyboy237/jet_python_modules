@@ -22,4 +22,4 @@ openai                             3.74.1             /Users/jethroestrada/Deskt
 openai-agents                      0.28.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/openai-agents-python
 qdrant-client                      1.20.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/qdrant-client
 searxng                            2026.8.4+c63835bd2 /Users/jethroestrada/Desktop/External_Projects/AI/apps/searxng
-turftopic                          0.30.0             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/turftopic
+turftopic                          0.33.1             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/turftopic
