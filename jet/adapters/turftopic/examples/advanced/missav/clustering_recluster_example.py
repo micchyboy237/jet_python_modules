@@ -1,5 +1,4 @@
 import argparse
-
 import joblib
 import pandas as pd
 from hdbscan import HDBSCAN
@@ -19,8 +18,6 @@ from jet.adapters.turftopic.examples.advanced.missav.utils import (
 from rich.table import Table
 from rich.text import Text
 from turftopic import ClusteringTopicModel
-
-
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Clustering Topic Model with Reclustering Example",
@@ -52,18 +49,18 @@ python clustering_recluster_example.py abc123 --random-state 123
         default=42,
         help="Random state for reproducibility (default: 42)",
     )
+    parser.add_argument(
+        "--no-llm",
+        action="store_true",
+        help="Disable LLM-based topic analysis",
+    )
     return parser.parse_args()
-
-
 def main(shared_res: SharedResources, args):
     code = args.code
     OUTPUT_DIR = setup_output_dir(__file__, code)
-
-    # Use shared resources
     corpus = shared_res.corpus
     embeddings = shared_res.embeddings
     vectorizer = shared_res.vectorizer
-
     model = ClusteringTopicModel(
         feature_importance="centroid",
         vectorizer=vectorizer,
@@ -75,11 +72,9 @@ def main(shared_res: SharedResources, args):
         ),
         random_state=args.random_state,
     )
-
     console.print(
         "[bold cyan]--- Step 1: Initial Clustering (Nouns Only) ---[/bold cyan]"
     )
-    # Pass pre-computed embeddings
     labels = model.fit_predict(corpus, embeddings=embeddings)
     initial_count = len(model.classes_)
     console.print(f"Initial raw topics found: {initial_count}")
@@ -170,18 +165,19 @@ def main(shared_res: SharedResources, args):
     save_json(
         {"hierarchy": Text.from_ansi(hierarchy_str).plain}, OUTPUT_DIR, "hierarchy.json"
     )
-    console.print("\n[bold cyan]Analyzing topics with local LLM...[/bold cyan]")
-    analyzer = LlamaCppAnalyzer(use_summaries=False)
-    analysis = model.analyze_topics(analyzer, use_documents=True)
-    df_analysis = analysis.to_df()
-    df_analysis["doc_count"] = df_analysis.index.map(
-        lambda x: doc_counts_final.get(x, 0)
-    )
-    save_df(df_analysis, OUTPUT_DIR, "llm_analysis")
-    console.print(df_analysis)
+    if not args.no_llm:
+        console.print("\n[bold cyan]Analyzing topics with local LLM...[/bold cyan]")
+        analyzer = LlamaCppAnalyzer(use_summaries=False)
+        analysis = model.analyze_topics(analyzer, use_documents=True)
+        df_analysis = analysis.to_df()
+        df_analysis["doc_count"] = df_analysis.index.map(
+            lambda x: doc_counts_final.get(x, 0)
+        )
+        save_df(df_analysis, OUTPUT_DIR, "llm_analysis")
+        console.print(df_analysis)
+    else:
+        console.print("[yellow]⚠ LLM analysis disabled via --no-llm flag.[/yellow]")
     print_resource_links(OUTPUT_DIR)
-
-
 if __name__ == "__main__":
     args = parse_args()
     shared_res = SharedResources(code=args.code)

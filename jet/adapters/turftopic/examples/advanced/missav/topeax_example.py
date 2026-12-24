@@ -1,5 +1,4 @@
 import argparse
-
 import joblib
 import pandas as pd
 from jet.adapters.turftopic.chat import LlamaCppAnalyzer
@@ -17,8 +16,6 @@ from jet.adapters.turftopic.examples.advanced.missav.utils import (
 )
 from rich.table import Table
 from turftopic import Topeax
-
-
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Topeax Topic Modeling Example",
@@ -44,27 +41,25 @@ python topeax_example.py abc123 --perplexity 25 --random-state 123
         default=42,
         help="Random state for reproducibility (default: 42)",
     )
+    parser.add_argument(
+        "--no-llm",
+        action="store_true",
+        help="Disable LLM-based topic analysis",
+    )
     return parser.parse_args()
-
-
 def main(shared_res: SharedResources, args):
     code = args.code
     OUTPUT_DIR = setup_output_dir(__file__, code)
-
-    # Use shared resources
     corpus = shared_res.corpus
     embeddings = shared_res.embeddings
     vectorizer = shared_res.vectorizer
-
     model = Topeax(
         encoder=shared_res.encoder,
         vectorizer=vectorizer,
         perplexity=args.perplexity,
         random_state=args.random_state,
     )
-
     console.print("[bold cyan]Fitting Topeax (Nouns Only, No Entities)...[/bold cyan]")
-    # Pass pre-computed embeddings
     document_topic_matrix = model.fit_transform(corpus, embeddings=embeddings)
     auto_topics = len(model.components_)
     console.print(f"\nAutomatically discovered {auto_topics} topics.")
@@ -116,16 +111,17 @@ def main(shared_res: SharedResources, args):
         fig = model.plot_steps()
     except Exception as e:
         console.print(f"[red]Could not plot steps: {e}[/red]")
-    console.print("\n[bold cyan]Analyzing topics with local LLM...[/bold cyan]")
-    analyzer = LlamaCppAnalyzer(use_summaries=False)
-    analysis = model.analyze_topics(analyzer, use_documents=True)
-    df_analysis = analysis.to_df()
-    df_analysis["doc_count"] = df_analysis.index.map(lambda x: doc_counts.get(x, 0))
-    save_df(df_analysis, OUTPUT_DIR, "llm_analysis")
-    console.print(df_analysis)
+    if not args.no_llm:
+        console.print("\n[bold cyan]Analyzing topics with local LLM...[/bold cyan]")
+        analyzer = LlamaCppAnalyzer(use_summaries=False)
+        analysis = model.analyze_topics(analyzer, use_documents=True)
+        df_analysis = analysis.to_df()
+        df_analysis["doc_count"] = df_analysis.index.map(lambda x: doc_counts.get(x, 0))
+        save_df(df_analysis, OUTPUT_DIR, "llm_analysis")
+        console.print(df_analysis)
+    else:
+        console.print("[yellow]⚠ LLM analysis disabled via --no-llm flag.[/yellow]")
     print_resource_links(OUTPUT_DIR)
-
-
 if __name__ == "__main__":
     args = parse_args()
     shared_res = SharedResources(code=args.code)
