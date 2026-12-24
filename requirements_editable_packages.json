@@ -25,6 +25,11 @@
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/crawl4ai"
     },
     {
+        "name": "datamapplot",
+        "version": "0.8.0",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datamapplot"
+    },
+    {
         "name": "datasketch",
         "version": "2.0.0",
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datasketch"

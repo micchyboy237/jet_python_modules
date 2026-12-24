@@ -3,6 +3,7 @@ bertopic==0.17.4
 chonkie==1.7.0
 codependpy==0.1.1
 Crawl4AI==0.9.6
+datamapplot==0.8.0
 datasketch==2.0.0
 faster-whisper==1.2.1
 gliformer==0.1.4

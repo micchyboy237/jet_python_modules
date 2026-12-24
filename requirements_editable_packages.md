@@ -5,6 +5,7 @@ bertopic                           0.17.4             /Users/jethroestrada/Deskt
 chonkie                            1.7.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/chonkie
 codependpy                         0.1.1              /Users/jethroestrada/Desktop/External_Projects/Utils/codependpy
 Crawl4AI                           0.9.6              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/crawl4ai
+datamapplot                        0.8.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datamapplot
 datasketch                         2.0.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datasketch
 faster-whisper                     1.2.1              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/faster-whisper
 gliformer                          0.1.4              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/GLiFormer
