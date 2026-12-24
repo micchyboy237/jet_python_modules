@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Turftopic EDA Dashboard</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Apache ECharts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+      body {
+        background-color: #f3f4f6;
+      }
+      .card {
+        background: white;
+        border-radius: 0.75rem;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      }
+      .loader {
+        border-top-color: #3498db;
+        -webkit-animation: spinner 1.5s linear infinite;
+        animation: spinner 1.5s linear infinite;
+      }
+      @keyframes spinner {
+        0% {
+          transform: rotate(0deg);
+        }
+        100% {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body class="text-gray-800 font-sans">
+    <!-- Navbar -->
+    <nav class="bg-white shadow-sm border-b border-gray-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex justify-between h-16 items-center">
+          <div class="flex items-center">
+            <span class="text-xl font-bold text-indigo-600">Turftopic EDA</span>
+          </div>
+          <div class="text-sm text-gray-500">Server: http://localhost:8001</div>
+        </div>
+      </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <!-- Section 1: Model Discovery -->
+      <div class="card p-6 mb-8">
+        <h2 class="text-lg font-semibold mb-4 text-gray-900">
+          1. Discover Topics
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700"
+              >Model Type</label
+            >
+            <select
+              id="modelType"
+              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border p-2"
+            >
+              <option value="topeax_auto">Topeax (Auto)</option>
+              <option value="keynmf_auto">KeyNMF (Auto)</option>
+              <option value="sens_topic_auto">SensTopic (Auto)</option>
+              <option value="gmm">GMM (Requires N)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700"
+              >N Components (Optional)</label
+            >
+            <input
+              type="number"
+              id="nComponents"
+              placeholder="e.g. 5"
+              class="mt-1 block w-full rounded-md border-gray-300 shadow-sm border p-2"
+            />
+          </div>
+          <div class="flex items-center">
+            <input
+              type="checkbox"
+              id="useSampleData"
+              checked
+              class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+            />
+            <label for="useSampleData" class="ml-2 block text-sm text-gray-900"
+              >Use Sample Data</label
+            >
+          </div>
+          <div class="flex items-end">
+            <button
+              onclick="discoverTopics()"
+              class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded transition"
+            >
+              Train Model
+            </button>
+          </div>
+        </div>
+
+        <!-- Custom Text Input Area -->
+        <div id="customInputArea" class="hidden mt-4">
+          <label class="block text-sm font-medium text-gray-700"
+            >Paste Documents (One per line)</label
+          >
+          <textarea
+            id="customDocs"
+            rows="4"
+            class="mt-1 block w-full rounded-md border-gray-300 shadow-sm border p-2"
+            placeholder="Doc 1...&#10;Doc 2..."
+          ></textarea>
+        </div>
+
+        <div
+          id="loadingDiscover"
+          class="hidden flex justify-center items-center py-4"
+        >
+          <div
+            class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-8 w-8 mr-2"
+          ></div>
+          <span class="text-gray-600">Training model...</span>
+        </div>
+      </div>
+
+      <!-- Section 2: Active Model Info -->
+      <div
+        id="modelInfoSection"
+        class="hidden card p-6 mb-8 border-l-4 border-indigo-500"
+      >
+        <div class="flex justify-between items-start">
+          <div>
+            <h3 class="text-lg font-bold text-gray-900">Active Model</h3>
+            <p class="text-sm text-gray-500">
+              ID: <span id="activeModelId" class="font-mono"></span>
+            </p>
+            <p class="text-sm text-gray-500">
+              Type: <span id="activeModelType"></span>
+            </p>
+          </div>
+          <div class="text-right">
+            <span
+              class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800"
+            >
+              Ready
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3: Topic Visualization -->
+      <div
+        id="topicsSection"
+        class="hidden grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8"
+      >
+        <!-- Chart Column -->
+        <div class="lg:col-span-2 card p-4">
+          <h3 class="text-lg font-semibold mb-4">
+            Topic Distribution & Keywords
+          </h3>
+          <div id="topicChart" style="height: 400px"></div>
+        </div>
+
+        <!-- List Column -->
+        <div class="card p-4 overflow-y-auto max-h-[500px]">
+          <h3 class="text-lg font-semibold mb-4">Topic Details</h3>
+          <div id="topicList" class="space-y-4">
+            <!-- Topics injected here -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 4: Document Analysis -->
+      <div id="analysisSection" class="hidden card p-6">
+        <h2 class="text-lg font-semibold mb-4 text-gray-900">
+          2. Analyze New Documents
+        </h2>
+        <div class="flex gap-4 mb-4">
+          <input
+            type="text"
+            id="analyzeInput"
+            class="flex-1 rounded-md border-gray-300 shadow-sm border p-2"
+            placeholder="Enter a sentence to analyze..."
+          />
+          <button
+            onclick="analyzeDocument()"
+            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-6 rounded transition"
+          >
+            Analyze
+          </button>
+        </div>
+
+        <div
+          id="analysisResult"
+          class="hidden mt-6 p-4 bg-gray-50 rounded-lg border border-gray-200"
+        >
+          <div class="flex justify-between items-center mb-2">
+            <h4 class="font-bold text-gray-700">Result:</h4>
+            <span
+              id="dominantTopicBadge"
+              class="px-2 py-1 bg-indigo-100 text-indigo-800 text-xs rounded-full"
+            ></span>
+          </div>
+          <p id="analyzedText" class="text-sm text-gray-600 italic mb-4"></p>
+          <div id="analysisChart" style="height: 200px"></div>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      const API_BASE = "http://localhost:8001";
+      let currentModelId = null;
+      let currentTopics = [];
+      let topicChartInstance = null;
+      let analysisChartInstance = null;
+
+      // Toggle custom input visibility
+      document
+        .getElementById("useSampleData")
+        .addEventListener("change", function (e) {
+          document
+            .getElementById("customInputArea")
+            .classList.toggle("hidden", e.target.checked);
+        });
+
+      async function discoverTopics() {
+        const modelType = document.getElementById("modelType").value;
+        const nComponents = document.getElementById("nComponents").value;
+        const useSample = document.getElementById("useSampleData").checked;
+        const customDocs = document
+          .getElementById("customDocs")
+          .value.split("\n")
+          .filter((d) => d.trim());
+
+        if (!useSample && customDocs.length === 0) {
+          alert("Please provide documents or use sample data.");
+          return;
+        }
+
+        const payload = {
+          model_type: modelType,
+          random_state: 42,
+          use_sample_data: useSample,
+        };
+
+        if (!useSample) payload.documents = customDocs;
+        if (nComponents) payload.n_components = parseInt(nComponents);
+
+        document.getElementById("loadingDiscover").classList.remove("hidden");
+
+        try {
+          const res = await fetch(`${API_BASE}/api/topics/discover`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          if (!res.ok) throw new Error(await res.text());
+
+          const data = await res.json();
+          currentModelId = data.model_id;
+          currentTopics = data.topics;
+
+          updateUI(data);
+        } catch (err) {
+          alert("Error: " + err.message);
+          console.error(err);
+        } finally {
+          document.getElementById("loadingDiscover").classList.add("hidden");
+        }
+      }
+
+      function updateUI(data) {
+        // Show sections
+        document.getElementById("modelInfoSection").classList.remove("hidden");
+        document.getElementById("topicsSection").classList.remove("hidden");
+        document.getElementById("analysisSection").classList.remove("hidden");
+
+        // Update Model Info
+        document.getElementById("activeModelId").innerText = currentModelId;
+        document.getElementById("activeModelType").innerText =
+          document.getElementById("modelType").value;
+
+        // Render Topic List
+        const listContainer = document.getElementById("topicList");
+        listContainer.innerHTML = "";
+
+        const topicNames = [];
+        const docCounts = [];
+
+        data.topics.forEach((topic) => {
+          topicNames.push(topic.name);
+          docCounts.push(topic.document_count);
+
+          const div = document.createElement("div");
+          div.className = "border-b border-gray-100 pb-3 last:border-0";
+          div.innerHTML = `
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="font-bold text-indigo-600">#${topic.topic_id} ${topic.name}</span>
+                        <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">${topic.document_count} docs</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1 mb-2">
+                        ${topic.top_words.map((w) => `<span class="text-xs bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-100">${w}</span>`).join("")}
+                    </div>
+                    <div class="text-xs text-gray-500">
+                        <span class="font-semibold">Top Doc:</span> "${topic.representative_docs[0]?.text || "N/A"}..."
+                    </div>
+                `;
+          listContainer.appendChild(div);
+        });
+
+        // Render Main Chart (Bar Chart of Doc Counts)
+        if (topicChartInstance) topicChartInstance.dispose();
+        topicChartInstance = echarts.init(
+          document.getElementById("topicChart"),
+        );
+
+        const option = {
+          tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+          grid: { left: "3%", right: "4%", bottom: "3%", containLabel: true },
+          xAxis: {
+            type: "category",
+            data: topicNames,
+            axisLabel: { interval: 0, rotate: 30 },
+          },
+          yAxis: { type: "value", name: "Document Count" },
+          series: [
+            {
+              name: "Documents",
+              type: "bar",
+              data: docCounts,
+              itemStyle: { color: "#4f46e5" },
+              label: { show: true, position: "top" },
+            },
+          ],
+        };
+        topicChartInstance.setOption(option);
+      }
+
+      async function analyzeDocument() {
+        if (!currentModelId) return alert("Train a model first!");
+
+        const text = document.getElementById("analyzeInput").value;
+        if (!text.trim()) return;
+
+        try {
+          const res = await fetch(
+            `${API_BASE}/api/models/${currentModelId}/analyze`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ documents: [text] }),
+            },
+          );
+
+          const data = await res.json();
+          const result = data[0];
+
+          document.getElementById("analysisResult").classList.remove("hidden");
+          document.getElementById("analyzedText").innerText =
+            `"${result.document}"`;
+          document.getElementById("dominantTopicBadge").innerText =
+            `Dominant: ${result.dominant_topic_name}`;
+
+          // Render Analysis Pie Chart
+          if (analysisChartInstance) analysisChartInstance.dispose();
+          analysisChartInstance = echarts.init(
+            document.getElementById("analysisChart"),
+          );
+
+          const pieData = result.topic_distribution.map((t) => ({
+            value: t.score,
+            name: t.topic_name,
+          }));
+
+          const option = {
+            tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
+            series: [
+              {
+                name: "Topic Score",
+                type: "pie",
+                radius: ["40%", "70%"],
+                avoidLabelOverlap: false,
+                itemStyle: {
+                  borderRadius: 10,
+                  borderColor: "#fff",
+                  borderWidth: 2,
+                },
+                label: { show: false, position: "center" },
+                emphasis: {
+                  label: { show: true, fontSize: 16, fontWeight: "bold" },
+                },
+                labelLine: { show: false },
+                data: pieData,
+              },
+            ],
+          };
+          analysisChartInstance.setOption(option);
+        } catch (err) {
+          alert("Analysis failed: " + err.message);
+        }
+      }
+
+      // Resize charts on window resize
+      window.addEventListener("resize", () => {
+        if (topicChartInstance) topicChartInstance.resize();
+        if (analysisChartInstance) analysisChartInstance.resize();
+      });
+    </script>
+  </body>
+</html>
