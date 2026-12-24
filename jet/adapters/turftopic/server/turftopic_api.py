@@ -10,14 +10,16 @@ new documents against those themes.
 KEY FEATURES:
 1. Multi-Model Architecture: Supports Topeax (Clustering/TSNE), KeyNMF,
    SensTopic, and GMM (with PCA) via a dynamic factory pattern.
-2. Hybrid Inference Engine: Implements a dual-strategy analysis system.
+2. MissAV Integration: Directly fetches video corpora from Qdrant using
+   MissAV codes for specialized domain analysis.
+3. Hybrid Inference Engine: Implements a dual-strategy analysis system.
    It uses direct vector transformation for compatible models (GMM/KeyNMF)
    and a cosine-similarity nearest-neighbor fallback for models that lack
    a transform method (Topeax/TSNE), ensuring robustness across all algorithms.
-3. Stateful Model Management: Maintains an in-memory store of trained models,
+4. Stateful Model Management: Maintains an in-memory store of trained models,
    allowing for persistent topic discovery and repeated analysis without
    retraining.
-4. Interactive Visualization Ready: Designed to pair with a frontend dashboard
+5. Interactive Visualization Ready: Designed to pair with a frontend dashboard
    (e.g., index.html) for real-time topic exploration and document scoring.
 
 USAGE EXAMPLES:
@@ -25,24 +27,40 @@ USAGE EXAMPLES:
 1. Start the Server:
    $ uvicorn turftopic_api:app --reload --port 8001
 
-2. Discover Topics (Train a Model):
+2. Discover Topics from Sample Data:
    POST /api/topics/discover
    Body: {
        "use_sample_data": true,
        "model_type": "topeax_auto",
        "random_state": 42
    }
-   -> Returns a unique model_id, discovered topics, and processing time.
 
-3. List Active Models:
+3. Discover Topics from MissAV Corpus:
+   POST /api/topics/discover
+   Body: {
+       "missav_code": "juc",
+       "missav_limit": 100,
+       "model_type": "keynmf_auto"
+   }
+   -> Fetches 100 videos with code 'juc' from Qdrant and trains a model.
+
+4. Discover Topics from Custom Documents:
+   POST /api/topics/discover
+   Body: {
+       "documents": ["Doc 1 text...", "Doc 2 text..."],
+       "model_type": "gmm",
+       "n_components": 5
+   }
+
+5. List Active Models:
    GET /api/models
    -> Returns metadata for all currently loaded models in memory.
 
-4. Inspect Specific Topics:
+6. Inspect Specific Topics:
    GET /api/models/{model_id}/topics
    -> Returns detailed keyword lists and representative documents for each topic.
 
-5. Analyze New Documents (Inference):
+7. Analyze New Documents (Inference):
    POST /api/models/{model_id}/analyze
    Body: {
        "documents": [
@@ -52,11 +70,11 @@ USAGE EXAMPLES:
    }
    -> Returns topic distribution scores and dominant topic labels for each input.
 
-6. Cleanup Resources:
+8. Cleanup Resources:
    DELETE /api/models/{model_id}
    -> Removes a specific model from memory to free up resources.
 
-7. Interactive Dashboard:
+9. Interactive Dashboard:
    Open the provided 'index.html' in a browser to visualize topics via
    Apache ECharts and perform real-time analysis without writing code.
 """
@@ -64,13 +82,14 @@ USAGE EXAMPLES:
 import time
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from jet.adapters.turftopic.embed import LlamaCppEncoder
 from jet.adapters.turftopic.examples.advanced.mock import CORPUS_LG
-from pydantic import BaseModel
+from jet.adapters.turftopic.missav.services import get_missav_corpus_by_code
+from pydantic import BaseModel, Field
 from sklearn.decomposition import PCA
 from sklearn.feature_extraction.text import CountVectorizer
 from turftopic import GMM, KeyNMF, SensTopic, Topeax
@@ -85,14 +104,33 @@ vectorizer = CountVectorizer(min_df=1, max_df=0.95, stop_words="english")
 # Define PCA reducer for GMM
 pca_reducer = PCA(n_components=10, random_state=42)
 
+# Define allowed model types for better API documentation
+ModelType = Literal[
+    "topeax_auto", "keynmf_auto", "sens_topic_auto", "keynmf", "gmm", "sens_topic"
+]
+
 
 class TopicDiscoveryRequest(BaseModel):
     documents: Optional[List[str]] = None
-    model_type: str = "topeax_auto"
-    n_components: Optional[int] = None
+    model_type: ModelType = Field(
+        default="topeax_auto",
+        description="The type of topic model to use. 'auto' variants determine components automatically.",
+    )
+    n_components: Optional[int] = Field(
+        default=None,
+        description="Number of topics. Required for non-auto models like 'gmm', 'keynmf', 'sens_topic'.",
+    )
     vectorizer_type: str = "word"
     random_state: int = 42
     use_sample_data: bool = False
+    # MissAV specific fields
+    missav_code: Optional[str] = Field(
+        default=None,
+        description="MissAV video code prefix (e.g., 'juc') to fetch corpus from Qdrant.",
+    )
+    missav_limit: Optional[int] = Field(
+        default=None, description="Maximum number of videos to fetch from MissAV."
+    )
 
 
 class DocumentAnalysisRequest(BaseModel):
@@ -161,7 +199,7 @@ def create_model(model_type: str, n_components: Optional[int], random_state: int
         )
     elif model_type == "keynmf":
         if n_components is None:
-            raise ValueError("n_components required")
+            raise ValueError("n_components required for keynmf")
         return KeyNMF(
             n_components=n_components,
             encoder=encoder,
@@ -170,7 +208,7 @@ def create_model(model_type: str, n_components: Optional[int], random_state: int
         )
     elif model_type == "gmm":
         if n_components is None:
-            raise ValueError("n_components required")
+            raise ValueError("n_components required for gmm")
         # GMM accepts dimensionality_reduction. We use PCA here.
         return GMM(
             n_components=n_components,
@@ -181,7 +219,7 @@ def create_model(model_type: str, n_components: Optional[int], random_state: int
         )
     elif model_type == "sens_topic":
         if n_components is None:
-            raise ValueError("n_components required")
+            raise ValueError("n_components required for sens_topic")
         return SensTopic(
             n_components=n_components,
             encoder=encoder,
@@ -338,17 +376,28 @@ def read_root():
 def discover_topics(request: TopicDiscoveryRequest):
     start_time = time.time()
 
-    if request.use_sample_data:
+    documents = []
+
+    # Priority: MissAV Code > Sample Data > Custom Documents
+    if request.missav_code:
+        try:
+            documents = get_missav_corpus_by_code(
+                code=request.missav_code, limit=request.missav_limit
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=500, detail=f"Failed to fetch MissAV corpus: {str(e)}"
+            )
+    elif request.use_sample_data:
         documents = load_sample_data()
     elif request.documents:
         documents = request.documents
-    else:
-        raise HTTPException(
-            status_code=400, detail="Provide documents or set use_sample_data=true"
-        )
 
     if not documents:
-        raise HTTPException(status_code=400, detail="No documents provided")
+        raise HTTPException(
+            status_code=400,
+            detail="Provide documents, set use_sample_data=true, or provide a missav_code",
+        )
 
     try:
         model = create_model(
