@@ -34,8 +34,8 @@ python keynmf_example.py abc123 --n-components 20 --top-n 12 --random-state 123
         "-n",
         "--n-components",
         type=int,
-        default=10,
-        help="Number of topics (default: 10)",
+        default=5,
+        help="Number of topics (default: 5)",
     )
     parser.add_argument(
         "-t",

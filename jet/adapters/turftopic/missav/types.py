@@ -1,6 +1,6 @@
 """Type definitions for MissAV topic extraction."""
 
-from typing import Any, List, TypedDict
+from typing import Any, List, Optional, TypedDict
 
 from plotly.graph_objs import Figure
 
@@ -50,6 +50,8 @@ class TopicWord(TypedDict):
 
     word: str
     score: float
+    doc_count: Optional[int]  # Number of documents containing this word
+    doc_percentage: Optional[float]  # Percentage of total corpus containing this word
 
 
 class TopicDetail(TypedDict):

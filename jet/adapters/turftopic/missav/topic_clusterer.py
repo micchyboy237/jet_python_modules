@@ -79,7 +79,6 @@ def cluster_topics(
     records = make_serializable(records)
 
     long_texts = [r["details"] or "" for r in records]
-
     truncated = truncate_texts(
         long_texts,
         model=embed_model,
@@ -97,8 +96,8 @@ def cluster_topics(
     records_initial: List[VideoRecord] = [
         {**record, "text": text} for record, text in zip(records, texts) if text.strip()
     ]
-
     corpus_initial = [r["text"] for r in records_initial]
+
     console.print(
         f"   Loaded {len(corpus_initial)} documents "
         f"(dropped {len(records) - len(records_initial)} empty)"
@@ -114,7 +113,6 @@ def cluster_topics(
 
     console.print("Preprocessing and scoring documents...")
     preprocessed_corpus = preprocess_texts(corpus_initial)
-
     results = score_documents_by_ngrams(
         preprocessed_corpus,
         min_words=1,
@@ -125,14 +123,13 @@ def cluster_topics(
     sorted_records = [records_initial[r["index"]] for r in results]
     sorted_corpus = [r["text"] for r in sorted_records]
 
-    # MODIFIED SLICING LOGIC
     if n_docs is not None:
         corpus_records = sorted_records[:n_docs]
         console.print(f"Processing top {n_docs} documents based on n-gram score.")
     else:
         corpus_records = sorted_records
-        console.print(f"Processing ALL {len(corpus_records)} documents (n_docs=None).")
 
+    console.print(f"Processing ALL {len(corpus_records)} documents (n_docs=None).")
     corpus = [r["text"] for r in corpus_records]
 
     console.print("Initializing EntityFreeVectorizer...")
@@ -148,6 +145,37 @@ def cluster_topics(
         encoder=encoder,
     )
     document_topic_matrix = model.fit_transform(corpus)
+
+    # --- Calculate Document Count and Percentage Per Word ---
+    total_docs_in_corpus = len(corpus)
+    doc_term_matrix = model.document_term_matrix
+
+    try:
+        # Get vocabulary list
+        vocab = model.get_vocab()
+
+        # Binarize the matrix: 1 if word exists in doc, 0 otherwise
+        # Then sum across rows (docs) to get count of docs containing each word
+        binary_dtm = (doc_term_matrix > 0).astype(int)
+        doc_counts_array = binary_dtm.sum(axis=0).A1
+
+        # Create mapping
+        word_to_doc_count = dict(zip(vocab, doc_counts_array))
+
+        # Calculate percentages
+        word_to_doc_pct = {
+            word: (count / total_docs_in_corpus * 100)
+            if total_docs_in_corpus > 0
+            else 0.0
+            for word, count in word_to_doc_count.items()
+        }
+    except Exception as e:
+        console.print(
+            f"[yellow]Warning: Could not calculate doc stats per word: {e}[/yellow]"
+        )
+        word_to_doc_count = {}
+        word_to_doc_pct = {}
+    # ---------------------------------------
 
     if not no_llm:
         console.print("🤖 Generating topic names with LLM...")
@@ -179,7 +207,6 @@ def cluster_topics(
         chosen = (
             ranked if representative_top_k is None else ranked[:representative_top_k]
         )
-
         rep_docs: List[RepresentativeDocument] = [
             {
                 "index": index,
@@ -189,12 +216,10 @@ def cluster_topics(
             }
             for index in chosen
         ]
-
         console.log(
             f"[dim]Topic {topic_id}: {len(rep_docs)} rep docs, "
             f"first video_ids={[d['video_id'] for d in rep_docs[:3]]}[/dim]"
         )
-
         representative_topics.append(
             {
                 "topic_id": topic_id,
@@ -208,9 +233,20 @@ def cluster_topics(
     topics: List[TopicDetail] = []
     for topic_id, words in model.get_topics(top_k=top_k):
         topic_id = int(topic_id)
-        topic_words: List[TopicWord] = [
-            {"word": word, "score": float(score)} for word, score in words
-        ]
+        topic_words: List[TopicWord] = []
+        for word, score in words:
+            d_count = word_to_doc_count.get(word, 0)
+            d_pct = word_to_doc_pct.get(word, 0.0)
+
+            topic_words.append(
+                {
+                    "word": word,
+                    "score": float(score),
+                    "doc_count": int(d_count),
+                    "doc_percentage": round(float(d_pct), 2),
+                }
+            )
+
         topics.append(
             {
                 "topic_id": topic_id,
@@ -240,6 +276,7 @@ def cluster_topics(
 
     console.print("Preparing topic visualization...")
     topic_data = model.prepare_topic_data(corpus)
+
     rep_counts = [item["count"] for item in representative_topics]
 
     barcharts = topic_barcharts(topic_data)

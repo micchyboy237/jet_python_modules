@@ -16,9 +16,11 @@ class LlamaCppEncoder(ExternalEncoder):
         self,
         model: str = EMBED_MODEL_LG,
         batch_size: int = 64,
+        show_progress: bool = False,
     ):
         self.model = model
         self.batch_size = batch_size
+        self.show_progress = show_progress
         console.log(f"[dim]Initialized LlamaCppEncoder with model: {self.model}[/dim]")
 
     def encode(self, sentences: Iterable[str]) -> np.ndarray:
@@ -34,7 +36,7 @@ class LlamaCppEncoder(ExternalEncoder):
                 text=sentences_list,
                 model=self.model,
                 batch_size=self.batch_size,
-                show_progress=True,
+                show_progress=self.show_progress,
                 return_format="numpy",
             )
             console.log(f"[dim]Encoded shape: {embeddings.shape}[/dim]")

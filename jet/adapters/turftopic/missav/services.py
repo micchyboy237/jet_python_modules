@@ -68,15 +68,27 @@ def _get_qdrant_client() -> QdrantClient:
     return QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
 
 
+def _normalize_codes(code: str | list[str] | None) -> list[str] | None:
+    """Normalize the code input to a list of strings.
+
+    A single string is treated as a one-element list. None stays None.
+    """
+    if code is None:
+        return None
+    if isinstance(code, str):
+        return [code]
+    return code
+
+
 def _load_rows(
-    code: list[str] | None,
+    code: str | list[str] | None,
     limit: int | None,
     include_embeddings: bool,
 ) -> list[dict]:
     """Load raw rows from Qdrant jav_videos collection.
 
     Args:
-        code: Optional list of video codes to filter by.
+        code: Optional video code or list of video codes to filter by.
         limit: Optional maximum number of records to return.
         include_embeddings: Whether to include vector embeddings in the result.
 
@@ -85,14 +97,16 @@ def _load_rows(
     """
     client = _get_qdrant_client()
 
+    codes = _normalize_codes(code)
+
     # Build filter if codes are provided
     scroll_filter = None
-    if code:
+    if codes:
         scroll_filter = models.Filter(
             must=[
                 models.FieldCondition(
                     key="code",
-                    match=models.MatchAny(any=code),
+                    match=models.MatchAny(any=codes),
                 )
             ]
         )
@@ -143,14 +157,15 @@ def _load_rows(
 
 
 def get_missav_video_records_by_code(
-    code: list[str] | None = None,
+    code: str | list[str] | None = None,
     limit: int | None = None,
 ) -> list[VideoRecord]:
     """Retrieve JAV video records from Qdrant by code(s).
 
     Args:
-        code: Optional list of video codes (e.g., ['hodv', 'aldn']) to filter by.
-              If None, returns all videos up to the limit.
+        code: Optional video code or list of video codes (e.g., 'hodv' or
+              ['hodv', 'aldn']) to filter by. If None, returns all videos up
+              to the limit.
         limit: Optional maximum number of records to return.
 
     Returns:
@@ -161,7 +176,7 @@ def get_missav_video_records_by_code(
 
 
 def get_missav_corpus_by_code(
-    code: list[str] | None = None,
+    code: str | list[str] | None = None,
     limit: int | None = None,
 ):
     videos = get_missav_video_records_by_code(code, limit=limit)
@@ -171,7 +186,7 @@ def get_missav_corpus_by_code(
 
 @overload
 def get_missav_videos_by_code(
-    code: list[str] | None = None,
+    code: str | list[str] | None = None,
     limit: int | None = None,
     *,
     include_embeddings: Literal[False] = False,
@@ -180,7 +195,7 @@ def get_missav_videos_by_code(
 
 @overload
 def get_missav_videos_by_code(
-    code: list[str] | None = None,
+    code: str | list[str] | None = None,
     limit: int | None = None,
     *,
     include_embeddings: Literal[True],
@@ -188,7 +203,7 @@ def get_missav_videos_by_code(
 
 
 def get_missav_videos_by_code(
-    code: list[str] | None = None,
+    code: str | list[str] | None = None,
     limit: int | None = None,
     *,
     include_embeddings: bool = False,
@@ -196,7 +211,7 @@ def get_missav_videos_by_code(
     """Retrieve JAV video IDs and optionally their embeddings from Qdrant.
 
     Args:
-        code: Optional list of video codes to filter by.
+        code: Optional video code or list of video codes to filter by.
         limit: Optional maximum number of records to return.
         include_embeddings: If True, also return embeddings as a numpy array.
 
