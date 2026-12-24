@@ -10,7 +10,7 @@ from qdrant_client.http import models
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
-COLLECTION_NAME = "jav_videos"
+COLLECTION_NAME = "jav_videos_v2"
 
 
 @dataclass

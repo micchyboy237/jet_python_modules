@@ -1,7 +1,7 @@
 from typing import Iterable
 
 import numpy as np
-from jet.adapters.llama_cpp.config import EMBED_MODEL
+from jet.adapters.llama_cpp.config import EMBED_MODEL_LG
 from jet.adapters.llama_cpp.embed_utils import embed
 from rich.console import Console
 from turftopic.encoders.base import ExternalEncoder
@@ -14,7 +14,7 @@ class LlamaCppEncoder(ExternalEncoder):
 
     def __init__(
         self,
-        model: str = EMBED_MODEL,
+        model: str = EMBED_MODEL_LG,
         batch_size: int = 64,
     ):
         self.model = model
