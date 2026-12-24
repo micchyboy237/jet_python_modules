@@ -36,8 +36,13 @@ from jet.transformers.object import make_serializable
 from jet.wordnet.keywords.helpers import preprocess_texts
 from jet.wordnet.n_grams import score_documents_by_ngrams
 from rich.console import Console
-from topicwizard.figures.documents import document_map
-from topicwizard.figures.topics import topic_barcharts, topic_map
+from topicwizard.figures.documents import (
+    document_map,
+    document_topic_distribution,
+    document_topic_timeline,
+)
+from topicwizard.figures.topics import topic_barcharts, topic_map, topic_wordclouds
+from topicwizard.figures.words import word_association_barchart, word_map
 from turftopic import KeyNMF
 
 console = Console()
@@ -77,7 +82,6 @@ def cluster_topics(
     console.print("📄 Loading documents...")
     records = get_missav_video_records_by_code(code=[code])
     records = make_serializable(records)
-
     long_texts = [r["details"] or "" for r in records]
     truncated = truncate_texts(
         long_texts,
@@ -85,24 +89,19 @@ def cluster_topics(
         max_tokens=150,
         strict_sentences=True,
     )
-
     if len(truncated) != len(records):
         raise ValueError(
             f"truncate_texts changed the item count: {len(records)} -> {len(truncated)}"
         )
-
     texts = [f"{r['title']}\n{text}" for r, text in zip(records, truncated)]
-
     records_initial: List[VideoRecord] = [
         {**record, "text": text} for record, text in zip(records, texts) if text.strip()
     ]
     corpus_initial = [r["text"] for r in records_initial]
-
     console.print(
         f"   Loaded {len(corpus_initial)} documents "
         f"(dropped {len(records) - len(records_initial)} empty)"
     )
-
     raw_inputs: RawInputs = {
         "total_documents": len(corpus_initial),
         "documents": [
@@ -110,7 +109,6 @@ def cluster_topics(
             for i, r in enumerate(records_initial)
         ],
     }
-
     console.print("Preprocessing and scoring documents...")
     preprocessed_corpus = preprocess_texts(corpus_initial)
     results = score_documents_by_ngrams(
@@ -119,25 +117,19 @@ def cluster_topics(
         max_words=3,
         min_doc_count=10,
     )
-
     sorted_records = [records_initial[r["index"]] for r in results]
     sorted_corpus = [r["text"] for r in sorted_records]
-
     if n_docs is not None:
         corpus_records = sorted_records[:n_docs]
         console.print(f"Processing top {n_docs} documents based on n-gram score.")
     else:
         corpus_records = sorted_records
-
     console.print(f"Processing ALL {len(corpus_records)} documents (n_docs=None).")
     corpus = [r["text"] for r in corpus_records]
-
     console.print("Initializing EntityFreeVectorizer...")
     vectorizer = EntityFreeVectorizer("en_core_web_sm")
-
     console.print("Initializing LlamaCppEncoder...")
     encoder = LlamaCppEncoder(model=embed_model, batch_size=128)
-
     console.print(f"Fitting KeyNMF model with {n_topics} topics...")
     model = KeyNMF(
         n_components=n_topics,
@@ -145,24 +137,13 @@ def cluster_topics(
         encoder=encoder,
     )
     document_topic_matrix = model.fit_transform(corpus)
-
-    # --- Calculate Document Count and Percentage Per Word ---
     total_docs_in_corpus = len(corpus)
     doc_term_matrix = model.document_term_matrix
-
     try:
-        # Get vocabulary list
         vocab = model.get_vocab()
-
-        # Binarize the matrix: 1 if word exists in doc, 0 otherwise
-        # Then sum across rows (docs) to get count of docs containing each word
         binary_dtm = (doc_term_matrix > 0).astype(int)
         doc_counts_array = binary_dtm.sum(axis=0).A1
-
-        # Create mapping
         word_to_doc_count = dict(zip(vocab, doc_counts_array))
-
-        # Calculate percentages
         word_to_doc_pct = {
             word: (count / total_docs_in_corpus * 100)
             if total_docs_in_corpus > 0
@@ -175,8 +156,6 @@ def cluster_topics(
         )
         word_to_doc_count = {}
         word_to_doc_pct = {}
-    # ---------------------------------------
-
     if not no_llm:
         console.print("🤖 Generating topic names with LLM...")
         try:
@@ -198,7 +177,6 @@ def cluster_topics(
             )
     else:
         console.print("[yellow]⚠ LLM naming disabled via --no-llm flag.[/yellow]")
-
     representative_topics: List[RepresentativeTopic] = []
     for topic_id, topic_scores in enumerate(np.asarray(document_topic_matrix).T):
         ranked = [
@@ -227,9 +205,7 @@ def cluster_topics(
                 "documents": rep_docs,
             }
         )
-
     representative_by_topic = {item["topic_id"]: item for item in representative_topics}
-
     topics: List[TopicDetail] = []
     for topic_id, words in model.get_topics(top_k=top_k):
         topic_id = int(topic_id)
@@ -237,7 +213,6 @@ def cluster_topics(
         for word, score in words:
             d_count = word_to_doc_count.get(word, 0)
             d_pct = word_to_doc_pct.get(word, 0.0)
-
             topic_words.append(
                 {
                     "word": word,
@@ -246,7 +221,6 @@ def cluster_topics(
                     "doc_percentage": round(float(d_pct), 2),
                 }
             )
-
         topics.append(
             {
                 "topic_id": topic_id,
@@ -256,9 +230,7 @@ def cluster_topics(
                 "words": topic_words,
             }
         )
-
     topic_names = [str(name) for name in model.topic_names]
-
     document_topics: List[DocumentTopicAssignment] = []
     for index, scores in enumerate(document_topic_matrix):
         top_index = int(scores.argmax())
@@ -271,14 +243,12 @@ def cluster_topics(
                 "scores": [float(score) for score in scores],
             }
         )
-
     console.log(f"[dim]Assigned {len(document_topics)} documents to topics[/dim]")
-
     console.print("Preparing topic visualization...")
     topic_data = model.prepare_topic_data(corpus)
-
     rep_counts = [item["count"] for item in representative_topics]
 
+    # Topic figures
     barcharts = topic_barcharts(topic_data)
     for annotation, count in zip(barcharts.layout.annotations, rep_counts):
         annotation.text = f"{annotation.text}<br>({count} representative docs)"
@@ -293,11 +263,13 @@ def cluster_topics(
         hoverinfo="text",
     )
 
+    topic_wordclouds_fig = topic_wordclouds(topic_data)
+
+    # Document figures
     represented_by = [[] for _ in corpus]
     for item in representative_topics:
         for document in item["documents"]:
             represented_by[document["index"]].append(str(item["topic_id"]))
-
     document_metadata = pd.DataFrame(
         {
             "video_id": [r["video_id"] for r in corpus_records],
@@ -310,19 +282,42 @@ def cluster_topics(
     )
     doc_map_fig = document_map(topic_data, document_metadata=document_metadata)
 
+    # Document topic distribution for first document as example
+    doc_topic_dist_fig = document_topic_distribution(
+        topic_data, documents=corpus[0] if corpus else ""
+    )
+
+    # Document topic timeline for first document as example
+    doc_topic_timeline_fig = document_topic_timeline(
+        topic_data, document=corpus[0] if corpus else ""
+    )
+
+    # Word figures
+    word_map_fig = word_map(topic_data)
+
+    # Word association barchart for most common word as example
+    vocab = topic_data["vocab"]
+    if len(vocab) > 0:
+        word_assoc_fig = word_association_barchart(topic_data, words=vocab[0])
+    else:
+        word_assoc_fig = None
+
     figures: VisualizationFigures = {
         "barcharts": barcharts,
         "topic_map": topic_map_fig,
+        "topic_wordclouds": topic_wordclouds_fig,
         "document_map": doc_map_fig,
+        "document_topic_distribution": doc_topic_dist_fig,
+        "document_topic_timeline": doc_topic_timeline_fig,
+        "word_map": word_map_fig,
+        "word_association_barchart": word_assoc_fig,
     }
-
     scored_results_with_content: List[ScoredDocument] = []
     for r in results:
         record = records_initial[r["index"]]
         scored_results_with_content.append(
             {**r, **_ref(record), "document": record["text"]}
         )
-
     return {
         "model": model,
         "corpus": corpus,

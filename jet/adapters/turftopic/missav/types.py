@@ -50,8 +50,8 @@ class TopicWord(TypedDict):
 
     word: str
     score: float
-    doc_count: Optional[int]  # Number of documents containing this word
-    doc_percentage: Optional[float]  # Percentage of total corpus containing this word
+    doc_count: Optional[int]
+    doc_percentage: Optional[float]
 
 
 class TopicDetail(TypedDict):
@@ -90,9 +90,19 @@ class DocumentTopicAssignment(VideoRef):
 class VisualizationFigures(TypedDict):
     """Container for Plotly figures."""
 
+    # Topic figures
     barcharts: Figure
     topic_map: Figure
+    topic_wordclouds: Figure
+
+    # Document figures
     document_map: Figure
+    document_topic_distribution: Figure
+    document_topic_timeline: Figure
+
+    # Word figures
+    word_map: Figure
+    word_association_barchart: Figure
 
 
 class ClusterTopicsResult(TypedDict):
