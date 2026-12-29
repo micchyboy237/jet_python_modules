@@ -16,7 +16,7 @@ class LlamaCppEncoder(ExternalEncoder):
         self,
         model: str = EMBED_MODEL_LG,
         batch_size: int = 64,
-        show_progress: bool = False,
+        show_progress: bool = True,
     ):
         self.model = model
         self.batch_size = batch_size
