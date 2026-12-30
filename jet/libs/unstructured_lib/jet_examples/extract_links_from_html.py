@@ -2,13 +2,14 @@
 HTML Link Extraction Module
 
 Provides utilities to extract hyperlinks along with their surrounding textual context
-from HTML documents using the Unstructured library. Supports parsing from URLs, local files,
-or raw HTML strings.
+from HTML documents using the Unstructured library.
 """
 
 import json
+import shutil
+from pathlib import Path
 from typing import Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from typing_extensions import TypedDict
 from unstructured.partition.html import partition_html
@@ -19,17 +20,15 @@ class LinkExtractionResult(TypedDict, total=False):
     Represents a single link extracted from an HTML element.
 
     Attributes:
-        text: The full text content of the element containing the link.
+        text: The full text content of the element containing the link (Context).
         url: The fully resolved absolute URL of the link.
-        original_url: The raw URL as found in the HTML (may be relative).
+        original_url: The raw URL as found in the HTML.
         element_type: The type of Unstructured element (e.g., 'ListItem', 'Text').
-        link_text: The specific anchor text of the hyperlink, if available.
+        link_text: The specific anchor text of the hyperlink.
+                   Only included if it provides unique information distinct from 'text'.
+        is_internal: True if the link points to the same domain as the base_url.
         parent_id: ID of the parent element in the document hierarchy.
         category_depth: Depth of the element relative to others of the same category.
-        filename: Name of the source file, if applicable.
-        last_modified: Last modified date of the source file.
-        languages: Detected languages in the document or element.
-        page_number: Page number if the source is a multi-page document.
     """
 
     text: str
@@ -37,6 +36,7 @@ class LinkExtractionResult(TypedDict, total=False):
     original_url: str
     element_type: str
     link_text: Optional[str]
+    is_internal: bool
     parent_id: Optional[str]
     category_depth: Optional[int]
     filename: Optional[str]
@@ -56,40 +56,8 @@ def extract_links_from_html(
 ) -> list[LinkExtractionResult]:
     """
     Extract hyperlinks with contextual text from HTML documents.
-
-    Parses HTML content from a URL, local file, or raw string and extracts all hyperlinks.
-    Each result includes the link URL, the surrounding text context, and optional metadata
-    about the document structure.
-
-    Args:
-        url: A web URL to fetch and parse.
-        filename: Path to a local HTML file to parse.
-        text: Raw HTML string to parse.
-        base_url: Base URL used to resolve relative links. Defaults to `url` if provided.
-        include_metadata: If True, includes structural metadata (parent_id, depth, etc.).
-        filter_by_element_type: List of element types to include (e.g., ['ListItem', 'Text']).
-                                If None, all element types are included.
-        min_text_length: Minimum character length of the element's text to be included.
-
-    Returns:
-        A list of LinkExtractionResult dictionaries.
-
-    Raises:
-        ValueError: If none or more than one of `url`, `filename`, or `text` is provided.
-        Exception: If HTML parsing fails or the URL returns an error.
-
-    Examples:
-        >>> # Extract from a live URL
-        >>> links = extract_links_from_html(url="https://example.com")
-
-        >>> # Extract from a local file
-        >>> links = extract_links_from_html(filename="index.html")
-
-        >>> # Extract from raw HTML string
-        >>> html = '<a href="/page">Click here</a>'
-        >>> links = extract_links_from_html(text=html, base_url="https://example.com")
     """
-    # Validate inputs: exactly one source must be provided
+    # Validate inputs
     sources_provided = sum([bool(url), bool(filename), bool(text)])
     if sources_provided != 1:
         raise ValueError("Exactly one of 'url', 'filename', or 'text' must be provided")
@@ -102,15 +70,20 @@ def extract_links_from_html(
             elements = partition_html(url=url)
         elif filename:
             elements = partition_html(filename=filename)
-        else:  # text is provided
+        else:
             elements = partition_html(text=text)
     except Exception as e:
         raise Exception(f"Failed to parse HTML: {e}")
 
     extracted_links: list[LinkExtractionResult] = []
 
+    # Parse base domain for internal/external check
+    base_domain = None
+    if base_url:
+        parsed_base = urlparse(base_url)
+        base_domain = parsed_base.netloc
+
     for element in elements:
-        # Filter by element type if specified
         if (
             filter_by_element_type
             and type(element).__name__ not in filter_by_element_type
@@ -118,35 +91,46 @@ def extract_links_from_html(
             continue
 
         metadata_dict = element.metadata.to_dict()
-
-        # Check for link-related metadata
         link_urls = metadata_dict.get("link_urls")
+
         if not link_urls:
             continue
 
-        # Skip if text is too short
         if len(element.text.strip()) < min_text_length:
             continue
 
         link_texts = metadata_dict.get("link_texts", [])
+        element_text = element.text.strip()
 
         for idx, link_url in enumerate(link_urls):
-            # Resolve relative URLs
             full_url = urljoin(base_url, link_url) if base_url else link_url
+            raw_link_text = link_texts[idx] if idx < len(link_texts) else None
 
-            # Safely get corresponding link text
-            link_text = link_texts[idx] if idx < len(link_texts) else None
+            # Determine if we need to store link_text separately
+            final_link_text = None
+            if raw_link_text and raw_link_text.strip() != element_text:
+                final_link_text = raw_link_text.strip()
 
-            # Build result dictionary
+            # Determine if internal or external
+            is_internal = False
+            if base_domain:
+                parsed_link = urlparse(full_url)
+                # Consider it internal if the netloc matches or is empty (relative)
+                is_internal = (
+                    parsed_link.netloc == "" or parsed_link.netloc == base_domain
+                )
+
             link_data: LinkExtractionResult = {
-                "text": element.text.strip(),
+                "text": element_text,
                 "url": full_url,
                 "original_url": link_url,
                 "element_type": type(element).__name__,
-                "link_text": link_text,
+                "is_internal": is_internal,
             }
 
-            # Add optional metadata
+            if final_link_text:
+                link_data["link_text"] = final_link_text
+
             if include_metadata:
                 link_data.update(
                     {
@@ -165,9 +149,6 @@ def extract_links_from_html(
 
 
 if __name__ == "__main__":
-    import shutil
-    from pathlib import Path
-
     # --- Output Directory Configuration ---
     OUTPUT_DIR = Path(__file__).parent / "generated" / Path(__file__).stem
     shutil.rmtree(OUTPUT_DIR, ignore_errors=True)
@@ -175,60 +156,56 @@ if __name__ == "__main__":
 
     print(f"Output directory initialized at: {OUTPUT_DIR}\n")
 
-    # --- Example 1: Extract from Raw HTML String ---
+    # --- Example 1: Complex Context ---
     print("=" * 60)
-    print("Example 1: Extract links from raw HTML text")
+    print("Example 1: Demonstrating text vs link_text & Internal/External")
     print("=" * 60)
 
     sample_html = """
     <html>
     <body>
-        <h1>Latest News</h1>
-        <ul>
-            <li><a href="/tech/ai-update">AI Breakthroughs in 2026</a></li>
-            <li><a href="https://external.org/space">Mars Mission Update</a></li>
-        </ul>
-        <p>Footer <a href="/contact">Contact Us</a></p>
+        <p>Please review the <a href="/docs/v2">Version 2 Documentation</a> before starting.</p>
+        <h2><a href="/news">Latest Updates</a></h2>
+        <p>Check out <a href="https://google.com">Google</a> for search.</p>
     </body>
     </html>
     """
 
-    links_raw = extract_links_from_html(
+    links = extract_links_from_html(
         text=sample_html,
-        base_url="https://news.example.com",
+        base_url="https://example.com",
         include_metadata=True,
-        filter_by_element_type=["ListItem", "Text"],
     )
 
-    print(f"Found {len(links_raw)} links")
+    for link in links:
+        print(f"Element Type: {link['element_type']}")
+        print(f"Full Context (text): '{link['text']}'")
+        if link.get("link_text"):
+            print(f"Anchor Text (link_text): '{link['link_text']}'")
+        print(f"URL: {link['url']}")
+        print(f"Is Internal: {link['is_internal']}\n")
 
-    # Save Example 1 output
-    output_file_1 = OUTPUT_DIR / "raw_html_links.json"
-    with open(output_file_1, "w", encoding="utf-8") as f:
-        json.dump(links_raw, f, indent=2, ensure_ascii=False)
-    print(f"Saved to: {output_file_1}\n")
+    # Save Example 1
+    with open(OUTPUT_DIR / "context_demo.json", "w") as f:
+        json.dump(links, f, indent=2, ensure_ascii=False)
 
-    # --- Example 2: Extract from a Live URL ---
+    # --- Example 2: CNN Lite ---
     print("=" * 60)
-    print("Example 2: Extract links from CNN Lite")
+    print("Example 2: CNN Lite Extraction")
     print("=" * 60)
 
     try:
         cnn_links = extract_links_from_html(
             url="https://lite.cnn.com/",
-            include_metadata=False,
-            min_text_length=15,
+            min_text_length=10,
         )
+        print(f"Extracted {len(cnn_links)} links.")
 
-        print(f"Found {len(cnn_links)} substantial links.")
-
-        # Save Example 2 output
-        output_file_2 = OUTPUT_DIR / "cnn_lite_links.json"
-        with open(output_file_2, "w", encoding="utf-8") as f:
-            json.dump(cnn_links, f, indent=2, ensure_ascii=False)
-        print(f"Saved to: {output_file_2}\n")
+        with open(OUTPUT_DIR / "cnn_lite.json", "w") as f:
+            json.dump(
+                cnn_links[:10], f, indent=2, ensure_ascii=False
+            )  # Saving first 10 for brevity
+        print(f"Saved sample to {OUTPUT_DIR / 'cnn_lite.json'}")
 
     except Exception as e:
-        print(f"Could not fetch URL: {e}")
-
-    print(f"All outputs saved to: {OUTPUT_DIR}")
+        print(f"Error fetching CNN: {e}")
