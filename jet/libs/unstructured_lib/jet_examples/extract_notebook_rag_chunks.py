@@ -104,7 +104,7 @@ vector_store = Chroma.from_documents(documents=documents, embedding=embeddings)
 
 # Step 7: Query with RAG
 from jet.adapters.langchain.chat_llama_cpp import LlamaCppChatModel
-from langchain.chains import RetrievalQA
+from langchain_classic.chains.retrieval_qa.base import RetrievalQA
 
 llm = LlamaCppChatModel()
 qa_chain = RetrievalQA.from_chain_type(
