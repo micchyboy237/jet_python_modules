@@ -239,11 +239,11 @@ def collect_file_contents(
 
             elif suffix == ".pdf":
                 skipped_files += 1
-                logger.debug(f"Skipping PDF file: {file_path}")
+                # logger.debug(f"Skipping PDF file: {file_path}")
                 continue
             else:
                 skipped_files += 1
-                logger.debug(f"Skipping unsupported file type: {file_path}")
+                # logger.debug(f"Skipping unsupported file type: {file_path}")
                 continue
 
             if suffix in {".md", ".mdx", ".mdc", ".ipynb"}:
