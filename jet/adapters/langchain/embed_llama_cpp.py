@@ -1,91 +1,100 @@
-"""LangChain Embeddings adapter for llama.cpp using jet embed utilities."""
+"""LangChain wrappers for local llama.cpp servers using existing jet adapters."""
 
-from typing import List, Optional
+from __future__ import annotations
 
-import numpy as np
-from jet.adapters.llama_cpp.config import EMBED_MODEL
+import logging
+from typing import List
+
+from jet.adapters.llama_cpp.config import EMBED_BASE_URL, EMBED_MODEL_LG
 from jet.adapters.llama_cpp.embed_utils import embed as jet_embed
+
+# Reuse existing jet adapters
+from jet.adapters.llama_cpp.factory import get_embedding_client
 from langchain_core.embeddings import Embeddings
-from pydantic import Field
+
+logger = logging.getLogger(__name__)
 
 
-class EmbedLlamaCpp(Embeddings):
-    """Embeddings wrapper for llama.cpp using jet's optimized embedding utilities.
+class LlamaCppEmbeddings(Embeddings):
+    """
+    A LangChain Embeddings wrapper that leverages jet.adapters.llama_cpp.embed_utils.
 
-    This class integrates llama.cpp embedding models into LangChain by leveraging
-    jet's built-in batching, deduplication, and progress tracking features.
+    This wrapper provides the standard LangChain interface while benefiting from:
+    - Automatic batching and parallel execution via ThreadPoolExecutor
+    - SQLite-based caching of embeddings
+    - Input deduplication
     """
 
-    model_name: str = Field(default=EMBED_MODEL, alias="model")
-    """The name of the embedding model to use."""
+    base_url: str = EMBED_BASE_URL
+    model_name: str = EMBED_MODEL_LG
+    api_key: str = "not-needed"
 
-    prefix: Optional[str] = Field(default=None)
-    """Optional prefix to add to each text before embedding (e.g., for query/doc distinction)."""
+    # We don't need to initialize a client here because jet_embed uses
+    # the singleton client from factory.py internally.
 
-    batch_size: int = 64
-    """Batch size for embedding documents."""
-
-    max_workers: int = 6
-    """Number of workers for parallel embedding."""
-
-    show_progress: bool = False
-    """Whether to show a progress bar during embedding."""
-
-    class Config:
-        allow_population_by_field_name = True
-
-    def _embed_texts(self, texts: List[str]) -> List[List[float]]:
-        """Internal helper to call jet embed utility."""
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        """Embed a list of documents using the high-performance jet embed utility."""
         if not texts:
             return []
 
-        # Use jet's embed function which handles batching, deduplication, and API calls
-        result = jet_embed(
-            text=texts,
-            model=self.model_name,
-            return_format="list",
-            max_workers=self.max_workers,
-            show_progress=self.show_progress,
-            batch_size=self.batch_size,
-            prefix=self.prefix,
-        )
+        try:
+            # jet_embed handles batching and parallelism
+            # We request 'list' format to match LangChain's expected output type
+            embeddings = jet_embed(
+                text=texts,
+                model=self.model_name,
+                return_format="list",
+                use_cache=False,
+                show_progress=True,
+            )
 
-        # jet_embed returns list[list[float]] or np.ndarray
-        if isinstance(result, np.ndarray):
-            return result.tolist()
-        return result
+            # jet_embed returns np.ndarray if return_format="numpy", or list if "list"
+            # Ensure we return a clean list of lists
+            if hasattr(embeddings, "tolist"):
+                return embeddings.tolist()
+            return embeddings
 
-    def embed_documents(self, texts: List[str]) -> List[List[float]]:
-        """Embed search docs."""
-        return self._embed_texts(texts)
+        except Exception as e:
+            logger.error(f"Error embedding documents via jet_utils: {e}")
+            # Fallback to direct client call if jet_utils fails
+            return self._fallback_embed_documents(texts)
 
     def embed_query(self, text: str) -> List[float]:
-        """Embed query text."""
-        # For single query, we can still use the batch helper or call directly
-        # jet_embed handles str input via embed_single internally
-        result = jet_embed(
-            text=text,
-            model=self.model_name,
-            return_format="list",
-            prefix=self.prefix,
-        )
+        """Embed a single query using the high-performance jet embed utility."""
+        try:
+            embedding = jet_embed(
+                text=text,
+                model=self.model_name,
+                return_format="list",
+                use_cache=True,
+                show_progress=False,
+            )
 
-        if isinstance(result, np.ndarray):
-            return result.tolist()
-        return result
+            if hasattr(embedding, "tolist"):
+                return embedding.tolist()
+            return embedding
 
-    async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
-        """Asynchronous Embed search docs.
+        except Exception as e:
+            logger.error(f"Error embedding query via jet_utils: {e}")
+            return self._fallback_embed_query(text)
 
-        Note: jet's embed_utils is currently synchronous/thread-pool based.
-        We run it in an executor to maintain async compatibility without blocking.
-        """
-        from langchain_core.runnables.config import run_in_executor
+    def _fallback_embed_documents(self, texts: List[str]) -> List[List[float]]:
+        """Fallback method using direct OpenAI client if jet_utils is unavailable."""
+        client = get_embedding_client(base_url=self.base_url, api_key=self.api_key)
+        try:
+            response = client.embeddings.create(input=texts, model=self.model_name)
+            sorted_data = sorted(response.data, key=lambda x: x.index)
+            return [item.embedding for item in sorted_data]
+        except Exception as e:
+            logger.error(f"Fallback embedding failed: {e}")
+            raise
 
-        return await run_in_executor(None, self.embed_documents, texts)
-
-    async def aembed_query(self, text: str) -> List[float]:
-        """Asynchronous Embed query text."""
-        from langchain_core.runnables.config import run_in_executor
-
-        return await run_in_executor(None, self.embed_query, text)
+    def _fallback_embed_query(self, text: str) -> List[float]:
+        """Fallback method for single query."""
+        client = get_embedding_client(base_url=self.base_url, api_key=self.api_key)
+        try:
+            response = client.embeddings.create(input=[text], model=self.model_name)
+            return response.data[0].embedding
+        except Exception as e:
+            logger.error(f"Fallback query embedding failed: {e}")
+            raise

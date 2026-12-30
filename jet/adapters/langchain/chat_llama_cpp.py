@@ -1,96 +1,129 @@
-"""LangChain Chat Model adapter for llama.cpp using jet observability."""
+"""LangChain wrappers for local llama.cpp servers using existing jet adapters."""
 
-from typing import Any, AsyncIterator, Dict, Iterator, List, Optional
+from __future__ import annotations
 
-from jet.adapters.llama_cpp.config import LLM_MODEL
-from jet.adapters.llama_cpp.llm_utils_observed import achat as jet_achat
-from jet.adapters.llama_cpp.llm_utils_observed import chat as jet_chat
+import logging
+from typing import Any, AsyncIterator, Callable, Iterator, List, Optional, Sequence
+
+from jet.adapters.llama_cpp.config import LLM_BASE_URL, LLM_MODEL_LG
+from jet.adapters.llama_cpp.factory import get_async_llm_client, get_llm_client
+from jet.adapters.llama_cpp.llm_utils import achat as jet_achat
+
+# Reuse the high-level utilities that handle structured output, tools, and extra_body
+from jet.adapters.llama_cpp.llm_utils import chat as jet_chat
 from jet.libs.llama_cpp.usage.chat_stream_types import StreamCompletionResult
-from langchain_core.callbacks import (
+from langchain_core.callbacks.manager import (
     AsyncCallbackManagerForLLMRun,
     CallbackManagerForLLMRun,
 )
-from langchain_core.language_models.chat_models import SimpleChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    SystemMessage,
+)
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from pydantic import Field
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
+
+logger = logging.getLogger(__name__)
 
 
-class ChatLlamaCpp(SimpleChatModel):
-    """Chat model wrapper for llama.cpp using jet's observed chat utilities.
+class LlamaCppChatModel(BaseChatModel):
+    """
+    A LangChain Chat Model wrapper for local llama.cpp servers.
 
-    This class integrates llama.cpp models into LangChain by leveraging
-    jet's built-in observability and tool handling features.
+    This class extends BaseChatModel but delegates inference to
+    jet.adapters.llama_cpp.llm_utils to leverage:
+    - Advanced structured output (Pydantic/JSON Schema/Grammar)
+    - Native tool calling support
+    - Optimized extra_body parameter handling (top_k, min_p, etc.)
     """
 
-    model_name: str = Field(default=LLM_MODEL, alias="model")
-    """The name of the model to use."""
-
-    base_url: Optional[str] = Field(default=None)
-    """Base URL for the llama.cpp server. If None, uses jet default."""
-
+    base_url: str = LLM_BASE_URL
+    model_name: str = LLM_MODEL_LG
+    api_key: str = "not-needed"
     temperature: float = 0.7
-    """Sampling temperature."""
-
-    max_tokens: int = 16384
-    """Maximum number of tokens to generate."""
-
-    top_p: float = 0.8
-    """Top-p sampling parameter."""
-
-    top_k: int = 20
-    """Top-k sampling parameter."""
-
+    max_tokens: Optional[int] = None
+    top_p: float = 0.95
+    top_k: int = 40
     repeat_penalty: float = 1.1
-    """Repeat penalty."""
-
-    presence_penalty: float = 1.5
-    """Presence penalty."""
-
-    frequency_penalty: float = 0.0
-    """Frequency penalty."""
-
-    stop: Optional[List[str]] = None
-    """Stop sequences."""
-
-    seed: Optional[int] = None
-    """Random seed for reproducible generation."""
-
+    min_p: float = 0.0
     enable_thinking: bool = False
-    """Enable thinking/reasoning tokens if supported by the model."""
 
-    class Config:
-        allow_population_by_field_name = True
+    # Private attributes for clients
+    _client: Any = None
+    _async_client: Any = None
+
+    def __init__(self, **kwargs: Any):
+        super().__init__(**kwargs)
+        self._client = get_llm_client(base_url=self.base_url, api_key=self.api_key)
+        self._async_client = get_async_llm_client(
+            base_url=self.base_url, api_key=self.api_key
+        )
 
     @property
     def _llm_type(self) -> str:
-        return "llama_cpp"
+        return "llama-cpp-local"
 
-    def _convert_messages_to_prompt(
+    def bind_tools(
+        self,
+        tools: Sequence[dict[str, Any] | type | Callable[..., Any] | BaseTool],
+        *,
+        tool_choice: Optional[Any] = None,
+        **kwargs: Any,
+    ) -> Runnable:
+        """Bind tools to the model for tool calling."""
+        formatted_tools = [convert_to_openai_tool(tool) for tool in tools]
+        return self.bind(tools=formatted_tools, tool_choice=tool_choice, **kwargs)
+
+    def _resolve_tool_choice(
+        self, tool_choice: Any, tools: Optional[List[dict]] = None
+    ) -> Any:
+        """Translate LangChain tool_choice to llama.cpp compatible format."""
+        if tool_choice == "any":
+            # llama.cpp doesn't support "any".
+            # If we have tools, pick the first one to force a call.
+            # Otherwise, fall back to "auto".
+            if tools and len(tools) > 0:
+                first_tool_name = tools[0].get("function", {}).get("name") or tools[
+                    0
+                ].get("name")
+                if first_tool_name:
+                    return {"type": "function", "function": {"name": first_tool_name}}
+            return "auto"
+        return tool_choice
+
+    def _convert_messages_to_jet_format(
         self, messages: List[BaseMessage]
-    ) -> List[Dict[str, Any]]:
-        """Convert LangChain messages to OpenAI-compatible message format."""
-        formatted_messages = []
+    ) -> list[dict]:
+        """Convert LangChain messages to the format expected by jet_chat."""
+        jet_messages = []
         for msg in messages:
             role = "user"
-            if isinstance(msg, AIMessage):
-                role = "assistant"
-            elif hasattr(msg, "type") and msg.type == "system":
+            if isinstance(msg, SystemMessage):
                 role = "system"
+            elif isinstance(msg, AIMessage):
+                role = "assistant"
 
+            # Handle simple text content for now
             content = msg.content
             if isinstance(content, list):
-                # Handle multimodal content if necessary, simplifying to string for now
-                # or extracting text parts
+                # Extract text parts if it's a complex content block
                 text_parts = [
-                    part["text"]
-                    for part in content
-                    if isinstance(part, dict) and part.get("type") == "text"
+                    p
+                    for p in content
+                    if isinstance(p, str)
+                    or (isinstance(p, dict) and p.get("type") == "text")
                 ]
-                content = "\n".join(text_parts)
+                content = " ".join(
+                    [p if isinstance(p, str) else p.get("text", "") for p in text_parts]
+                )
 
-            formatted_messages.append({"role": role, "content": content})
-        return formatted_messages
+            jet_messages.append({"role": role, "content": content})
+        return jet_messages
 
     def _generate(
         self,
@@ -99,45 +132,65 @@ class ChatLlamaCpp(SimpleChatModel):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> ChatResult:
-        """Call out to llama.cpp's chat endpoint."""
-        formatted_messages = self._convert_messages_to_prompt(messages)
+        """Generate a response using jet.adapters.llama_cpp.llm_utils.chat"""
 
-        # Merge kwargs with instance defaults
-        params = {
-            "prompt_or_messages": formatted_messages,
-            "model": self.model_name,
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-            "top_p": self.top_p,
-            "top_k": self.top_k,
-            "repeat_penalty": self.repeat_penalty,
-            "presence_penalty": self.presence_penalty,
-            "frequency_penalty": self.frequency_penalty,
-            "seed": self.seed,
-            "enable_thinking": self.enable_thinking,
-        }
+        jet_messages = self._convert_messages_to_jet_format(messages)
 
-        if stop is not None:
-            params["stop"] = stop
-        elif self.stop is not None:
-            params["stop"] = self.stop
+        # Prepare extra_body_params for llama.cpp specific settings
+        extra_body_params = {}
+        if self.top_k != 40:
+            extra_body_params["top_k"] = self.top_k
+        if self.min_p > 0.0:
+            extra_body_params["min_p"] = self.min_p
+        if self.repeat_penalty != 1.1:
+            extra_body_params["repeat_penalty"] = self.repeat_penalty
 
-        # Pass through any extra kwargs
-        params.update(kwargs)
+        # Extract tools and tool_choice from kwargs (passed via bind_tools)
+        tools = kwargs.pop("tools", None)
+        tool_choice = kwargs.pop("tool_choice", None)
 
-        # Use jet's observed chat function
-        result: StreamCompletionResult = jet_chat(**params)
+        # Resolve tool_choice compatibility
+        resolved_tool_choice = self._resolve_tool_choice(tool_choice, tools)
 
-        message = AIMessage(content=result.content)
-        generation = ChatGeneration(message=message)
+        try:
+            # Delegate to jet_chat which handles streaming, tools, and structured output internally
+            result: StreamCompletionResult = jet_chat(
+                prompt_or_messages=jet_messages,
+                model=self.model_name,
+                client=self._client,
+                temperature=self.temperature,
+                top_p=self.top_p,
+                max_tokens=self.max_tokens
+                if self.max_tokens is not None
+                else kwargs.pop("max_tokens", 16384),
+                stop=stop,
+                extra_body_params=extra_body_params if extra_body_params else None,
+                enable_thinking=self.enable_thinking,
+                # Pass through resolved tools and choice
+                tools=tools,
+                tool_choice=resolved_tool_choice,
+            )
 
-        llm_output = {}
-        if result.usage:
-            llm_output["token_usage"] = result.usage
-        if result.finish_reason:
-            llm_output["finish_reason"] = result.finish_reason
+            ai_message = AIMessage(content=result.content)
+            generation_info = {}
+            if result.usage:
+                generation_info["usage"] = result.usage
 
-        return ChatResult(generations=[generation], llm_output=llm_output)
+            # If there were tool calls, attach them to the message
+            if result.tool_calls:
+                ai_message.tool_calls = [
+                    {"name": tc.name, "args": tc.arguments, "id": tc.id}
+                    for tc in result.tool_calls
+                ]
+
+            generation = ChatGeneration(
+                message=ai_message, generation_info=generation_info
+            )
+            return ChatResult(generations=[generation])
+
+        except Exception as e:
+            logger.error(f"Error generating chat completion via jet_utils: {e}")
+            raise
 
     async def _agenerate(
         self,
@@ -146,42 +199,58 @@ class ChatLlamaCpp(SimpleChatModel):
         run_manager: Optional[AsyncCallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> ChatResult:
-        """Asynchronously call out to llama.cpp's chat endpoint."""
-        formatted_messages = self._convert_messages_to_prompt(messages)
+        """Async generate a response using jet.adapters.llama_cpp.llm_utils.achat"""
 
-        params = {
-            "prompt_or_messages": formatted_messages,
-            "model": self.model_name,
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-            "top_p": self.top_p,
-            "top_k": self.top_k,
-            "repeat_penalty": self.repeat_penalty,
-            "presence_penalty": self.presence_penalty,
-            "frequency_penalty": self.frequency_penalty,
-            "seed": self.seed,
-            "enable_thinking": self.enable_thinking,
-        }
+        jet_messages = self._convert_messages_to_jet_format(messages)
 
-        if stop is not None:
-            params["stop"] = stop
-        elif self.stop is not None:
-            params["stop"] = self.stop
+        extra_body_params = {}
+        if self.top_k != 40:
+            extra_body_params["top_k"] = self.top_k
+        if self.min_p > 0.0:
+            extra_body_params["min_p"] = self.min_p
+        if self.repeat_penalty != 1.1:
+            extra_body_params["repeat_penalty"] = self.repeat_penalty
 
-        params.update(kwargs)
+        tools = kwargs.pop("tools", None)
+        tool_choice = kwargs.pop("tool_choice", None)
+        resolved_tool_choice = self._resolve_tool_choice(tool_choice, tools)
 
-        result: StreamCompletionResult = await jet_achat(**params)
+        try:
+            result: StreamCompletionResult = await jet_achat(
+                prompt_or_messages=jet_messages,
+                model=self.model_name,
+                client=self._async_client,
+                temperature=self.temperature,
+                top_p=self.top_p,
+                max_tokens=self.max_tokens
+                if self.max_tokens is not None
+                else kwargs.pop("max_tokens", 16384),
+                stop=stop,
+                extra_body_params=extra_body_params if extra_body_params else None,
+                enable_thinking=self.enable_thinking,
+                tools=tools,
+                tool_choice=resolved_tool_choice,
+            )
 
-        message = AIMessage(content=result.content)
-        generation = ChatGeneration(message=message)
+            ai_message = AIMessage(content=result.content)
+            generation_info = {}
+            if result.usage:
+                generation_info["usage"] = result.usage
 
-        llm_output = {}
-        if result.usage:
-            llm_output["token_usage"] = result.usage
-        if result.finish_reason:
-            llm_output["finish_reason"] = result.finish_reason
+            if result.tool_calls:
+                ai_message.tool_calls = [
+                    {"name": tc.name, "args": tc.arguments, "id": tc.id}
+                    for tc in result.tool_calls
+                ]
 
-        return ChatResult(generations=[generation], llm_output=llm_output)
+            generation = ChatGeneration(
+                message=ai_message, generation_info=generation_info
+            )
+            return ChatResult(generations=[generation])
+
+        except Exception as e:
+            logger.error(f"Error async generating chat completion via jet_utils: {e}")
+            raise
 
     def _stream(
         self,
@@ -190,25 +259,19 @@ class ChatLlamaCpp(SimpleChatModel):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
-        """Stream chunks from llama.cpp."""
-        # Note: jet_chat currently returns a complete result, not a stream iterator.
-        # If streaming is required, jet's underlying implementation would need to
-        # expose a streaming iterator. For now, we fall back to _generate behavior
-        # or simulate streaming if jet supports it.
-        # Assuming jet_chat is blocking, we yield the final result as a single chunk
-        # or implement proper streaming if jet exposes it.
+        """
+        Note: jet_chat handles streaming internally for accumulation,
+        but for LangChain streaming we typically need chunk-by-chunk yielding.
 
-        # Since jet_chat returns StreamCompletionResult after completion,
-        # true streaming via LangChain requires jet to support an on_chunk callback
-        # that we can bridge.
-        # For compatibility, we'll just yield the final message as one chunk if
-        # streaming isn't natively supported by the jet wrapper in a way LangChain expects.
-
-        result = self._generate(messages, stop, run_manager, **kwargs)
-        for gen in result.generations:
-            yield ChatGenerationChunk(
-                message=AIMessageChunk(content=gen.message.content)
-            )
+        For now, this falls back to non-streaming generation via _generate
+        to ensure compatibility with jet_utils' robust tool/structured output handling.
+        True streaming with jet_utils would require exposing the internal stream iterator.
+        """
+        result = self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        generation = result.generations[0]
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content=generation.message.content)
+        )
 
     async def _astream(
         self,
@@ -217,9 +280,11 @@ class ChatLlamaCpp(SimpleChatModel):
         run_manager: Optional[AsyncCallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> AsyncIterator[ChatGenerationChunk]:
-        """Asynchronously stream chunks from llama.cpp."""
-        result = await self._agenerate(messages, stop, run_manager, **kwargs)
-        for gen in result.generations:
-            yield ChatGenerationChunk(
-                message=AIMessageChunk(content=gen.message.content)
-            )
+        """Async stream fallback."""
+        result = await self._agenerate(
+            messages, stop=stop, run_manager=run_manager, **kwargs
+        )
+        generation = result.generations[0]
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content=generation.message.content)
+        )

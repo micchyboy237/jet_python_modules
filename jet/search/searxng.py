@@ -18,7 +18,7 @@ from jet.search.formatters import decode_encoded_characters
 
 DEFAULT_REDIS_PORT = 6379
 DEFAULT_REDIS_DB = 1
-DEFAULT_QUERY_URL = os.getenv("SEARXNG_URL")
+DEFAULT_QUERY_URL = os.getenv("SEARXNG_URL", "http://localhost:8888")
 DEFAULT_ENGINES = []
 
 
