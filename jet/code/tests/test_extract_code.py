@@ -41,7 +41,6 @@ class TestFlexibleHeadingPathParser(unittest.TestCase):
         ```python
         print(1)
         ```
-        
         #### `file2.ts`
         ```typescript
         const x = 1;
@@ -89,6 +88,65 @@ class TestFlexibleHeadingPathParser(unittest.TestCase):
         blocks = self.parser.parse(text)
         self.assertEqual(len(blocks), 1)
         self.assertEqual(blocks[0].file_path, "styles/main.css")
+
+    def test_heading_url_not_treated_as_filename(self):
+        """'challenges.cloudflare.com' must not yield a 'challenges.c' path."""
+        text = "### Cloudflare domains\n\n```python\nprint('cf')\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 0)
+
+    def test_prose_filename_in_body_not_extracted(self):
+        """A filename mentioned in body prose must not become a target file."""
+        text = (
+            "### `pkg/mod.py`\n"
+            "```python\n"
+            "print(1)\n"
+            "```\n\n"
+            "Delete the old file: remove playwright_helpers.py when done.\n"
+        )
+        blocks = self.parser.parse(text)
+        paths = [b.file_path for b in blocks]
+        self.assertIn("pkg/mod.py", paths)
+        self.assertNotIn("playwright_helpers.py", paths)
+
+    def test_prose_filename_between_blocks_breaks_ownership(self):
+        """A filename-bearing prose line between a heading and the next
+        fence detaches the heading from that fence (and does not promote
+        the prose filename to a target either)."""
+        text = (
+            "### `first.py`\n"
+            "```python\n"
+            "print(1)\n"
+            "```\n\n"
+            "Unrelated prose mentioning second.py as an example.\n\n"
+            "```python\n"
+            "print(2)\n"
+            "```\n"
+        )
+        blocks = self.parser.parse(text)
+        paths = [b.file_path for b in blocks]
+        self.assertIn("first.py", paths)
+        self.assertNotIn("second.py", paths)
+        self.assertEqual(paths.count("first.py"), 1)
+
+    def test_heading_prose_gap_breaks_ownership(self):
+        """A heading with a filename must own its fence directly; a
+        paragraph in between detaches it from the next fence."""
+        text = (
+            "### `first.py`\n"
+            "```python\n"
+            "print(1)\n"
+            "```\n\n"
+            "Some unrelated prose paragraph with no filename.\n\n"
+            "```python\n"
+            "print(2)\n"
+            "```\n"
+        )
+        blocks = self.parser.parse(text)
+        paths = [b.file_path for b in blocks]
+        self.assertIn("first.py", paths)
+        # The second fence has no owning heading and must not inherit first.py
+        self.assertEqual(paths.count("first.py"), 1)
 
 
 class TestCommentPathParser(unittest.TestCase):
@@ -172,6 +230,46 @@ class TestCommentPathParser(unittest.TestCase):
         self.assertEqual(len(blocks), 1)
         self.assertEqual(blocks[0].file_path, "scripts/deploy.sh")
 
+    def test_fallback_does_not_match_url_substring(self):
+        """'challenges.cloudflare.com' must not yield a 'challenges.c' path."""
+        text = (
+            "```python\n"
+            "CF_INTERSTITIAL_URLS = [\n"
+            '    "challenges.cloudflare.com",\n'
+            "]\n"
+            "```"
+        )
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 0)
+
+    def test_fallback_dotted_module_cloudflare(self):
+        text = (
+            "```python\n"
+            "from jet.scrapers.browser import config  # see jet.cloudflare.com\n"
+            "```"
+        )
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 0)
+
+    def test_fallback_still_matches_real_path(self):
+        text = "```python\nsee src/utils.py for details\n```"
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].file_path, "src/utils.py")
+
+    def test_fallback_ignores_trailing_prose(self):
+        text = (
+            "```python\n"
+            "print(1)\n"
+            "print(2)\n"
+            "print(3)\n"
+            "print(4)\n"
+            "# see playwright_helpers.py for details\n"
+            "```"
+        )
+        blocks = self.parser.parse(text)
+        self.assertEqual(len(blocks), 0)
+
 
 class TestExtractorEngine(unittest.TestCase):
     def setUp(self):
@@ -198,7 +296,6 @@ class TestExtractorEngine(unittest.TestCase):
         text = "### **dry.py**\n\n```python\nprint('dry')\n```"
         files = engine.extract(text)
         self.assertEqual(len(files), 1)
-        # File should NOT exist on disk
         self.assertFalse(os.path.exists(files[0]))
 
     def test_language_filtering(self):
@@ -207,7 +304,6 @@ class TestExtractorEngine(unittest.TestCase):
         ```javascript
         console.log(1);
         ```
-        
         ### **style.css**
         ```css
         body {}
@@ -219,14 +315,60 @@ class TestExtractorEngine(unittest.TestCase):
         self.assertEqual(len(blocks), 1)
         self.assertEqual(blocks[0].language, "css")
 
+    def test_exclude_language_filtering(self):
+        text = """
+        ### **app.js**
+        ```javascript
+        console.log(1);
+        ```
+        ### **style.css**
+        ```css
+        body {}
+        ```
+        """
+        engine = ExtractorEngine(base_dir=self.test_dir, exclude_languages=["css"])
+        engine.register_parser(FlexibleHeadingPathParser())
+        blocks = engine.get_blocks(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].language, "javascript")
+
+    def test_exclude_is_case_insensitive(self):
+        text = "### **app.py**\n\n```Python\nprint(1)\n```"
+        engine = ExtractorEngine(base_dir=self.test_dir, exclude_languages=["PYTHON"])
+        engine.register_parser(FlexibleHeadingPathParser())
+        self.assertEqual(len(engine.get_blocks(text)), 0)
+
+    def test_include_and_exclude_combined(self):
+        text = """
+        ### **app.js**
+        ```javascript
+        console.log(1);
+        ```
+        ### **app.py**
+        ```python
+        print(1)
+        ```
+        ### **style.css**
+        ```css
+        body {}
+        ```
+        """
+        engine = ExtractorEngine(
+            base_dir=self.test_dir,
+            languages=["javascript", "css"],
+            exclude_languages=["css"],
+        )
+        engine.register_parser(FlexibleHeadingPathParser())
+        blocks = engine.get_blocks(text)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].language, "javascript")
+
     def test_deduplication(self):
-        # Same file defined twice
         text = """
         ### **dup.py**
         ```python
         print(1)
         ```
-        
         ### **dup.py**
         ```python
         print(2)
@@ -234,7 +376,6 @@ class TestExtractorEngine(unittest.TestCase):
         """
         blocks = self.engine.get_blocks(text)
         self.assertEqual(len(blocks), 1)
-        # Should keep the first occurrence
         self.assertIn("print(1)", blocks[0].code_content)
 
 

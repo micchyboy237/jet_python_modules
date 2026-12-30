@@ -106,7 +106,6 @@ class CommentPathParser(CodeBlockParser):
         "bash": [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
         "shell": [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"],
     }
-
     FILE_EXTENSIONS = [
         r"\.py",
         r"\.js",
@@ -142,6 +141,9 @@ class CommentPathParser(CodeBlockParser):
         r"\.kt",
         r"\.scala",
     ]
+    # Fallback path scan only looks at the first few non-blank lines of a
+    # code block, so prose mentions deeper in the block are never harvested.
+    FALLBACK_MAX_LINES = 3
 
     @property
     def name(self) -> str:
@@ -151,23 +153,19 @@ class CommentPathParser(CodeBlockParser):
         pattern = r"```(\w+)\s*\n(.*?)```"
         matches = re.finditer(pattern, text, re.DOTALL)
         blocks = []
-
         ext_pattern_str = "|".join(self.FILE_EXTENSIONS)
         path_regex = re.compile(
-            rf"[`*_]*(?P<path>[A-Za-z0-9_./\\-]+?(?:{ext_pattern_str}))[`*_]*",
+            rf"[`*_]*(?P<path>[A-Za-z0-9_./\\-]+?(?:{ext_pattern_str}))"
+            rf"(?![A-Za-z0-9_-])[`*_]*",
             re.IGNORECASE,
         )
-
         for match in matches:
             language = match.group(1).lower()
             content = match.group(2)
-
             comment_patterns = self.COMMENT_PATTERNS.get(
                 language, [r"#\s*(?:file[:\s]+)?(/?[A-Za-z0-9_./\\-]+\.\w+)\s*$"]
             )
-
             file_path_comment = None
-
             lines = content.split("\n")
             for line in lines:
                 for comment_pattern in comment_patterns:
@@ -183,18 +181,26 @@ class CommentPathParser(CodeBlockParser):
                         break
                 if file_path_comment:
                     break
-
             if not file_path_comment:
+                # Only inspect the leading non-blank lines of the block.
+                inspected = 0
                 for line in lines:
+                    if not line.strip():
+                        continue
+                    inspected += 1
+                    if inspected > self.FALLBACK_MAX_LINES:
+                        break
                     path_match = path_regex.search(line)
                     if path_match:
                         file_path_comment = path_match.group("path")
+                        logger.debug(
+                            f"Fallback path extracted from line: "
+                            f"{line.strip()!r} -> {file_path_comment!r}"
+                        )
                         break
-
             if file_path_comment:
                 resolved_path = self._resolve_path(file_path_comment, base_dir)
                 code_content = content.strip()
-
                 logger.debug(f"CommentPathParser found: {resolved_path}")
                 blocks.append(
                     CodeBlock(
@@ -204,7 +210,6 @@ class CommentPathParser(CodeBlockParser):
                         parser_name=self.name,
                     )
                 )
-
         return blocks
 
 
@@ -247,6 +252,10 @@ class FlexibleHeadingPathParser(CodeBlockParser):
         r"\.R",
     ]
 
+    # How far back above a fence we are willing to look for an owning heading.
+    # Bounds the walk so pathological inputs cannot scan the whole document.
+    MAX_HEADER_LOOKBACK_LINES = 10
+
     @property
     def name(self) -> str:
         return "flexible_heading"
@@ -260,15 +269,13 @@ class FlexibleHeadingPathParser(CodeBlockParser):
             return []
 
         ext_pattern_str = "|".join(self.FILE_EXTENSIONS)
-
-        # Any markdown heading line (level 1–6).
         heading_line_re = re.compile(r"^#{1,6}\s+(.+?)\s*$")
-
-        # A path-like token ending in a known extension. Body characters exclude
-        # whitespace, backticks, asterisks, underscores, and colons so that prose
-        # such as "3. Entry Point: `app.js`" only captures "app.js".
+        top_heading_re = re.compile(r"^#{1,2}\s+(.+?)\s*$")
+        hr_re = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})\s*$")
+        fence_re = re.compile(r"^\s*```")
         filename_token_re = re.compile(
-            rf"[`*_]*(?P<path>[A-Za-z0-9_./\\-]+?(?:{ext_pattern_str}))[`*_]*",
+            rf"[`*_]*(?P<path>[A-Za-z0-9_./\\-]+?(?:{ext_pattern_str}))"
+            rf"(?![A-Za-z0-9_-])[`*_]*",
             re.IGNORECASE,
         )
 
@@ -276,21 +283,52 @@ class FlexibleHeadingPathParser(CodeBlockParser):
             code_start_pos = code_match.start()
             language = code_match.group(1).lower() if code_match.group(1) else "unknown"
             code_content = code_match.group(2).strip()
-
             preceding_lines = text[:code_start_pos].splitlines()
-
             found_filename = None
+
+            lookback = 0
             for line_content in reversed(preceding_lines):
-                hm = heading_line_re.match(line_content.strip())
-                if not hm:
-                    continue
-                fm = filename_token_re.search(hm.group(1))
-                if fm:
-                    found_filename = fm.group("path")
-                    logger.debug(
-                        f"Found heading '{line_content.strip()}' -> '{found_filename}'"
-                    )
+                lookback += 1
+                if lookback > self.MAX_HEADER_LOOKBACK_LINES:
                     break
+
+                stripped = line_content.strip()
+                if not stripped:
+                    continue
+
+                # A previous code fence: we've left the header zone.
+                if fence_re.match(line_content):
+                    break
+
+                # A horizontal rule: section boundary.
+                if hr_re.match(stripped):
+                    break
+
+                hm = heading_line_re.match(stripped)
+                if hm:
+                    fm = filename_token_re.search(hm.group(1))
+                    if fm:
+                        found_filename = fm.group("path")
+                        logger.debug(
+                            f"Found heading '{stripped}' -> '{found_filename}'"
+                        )
+                        break
+                    # Heading with no filename token. If it is an h1/h2
+                    # section divider, we've left the header zone for this
+                    # block. Otherwise it is a filename-free sub-heading and
+                    # we keep walking up to see if a filename heading sits
+                    # above it.
+                    if top_heading_re.match(stripped):
+                        break
+                    continue
+
+                # Prose line. If it mentions a filename, treat that as the
+                # boundary — a filename inside prose above the fence is the
+                # leak we are closing. Otherwise it is description and we
+                # keep walking up to the owning heading.
+                if filename_token_re.search(stripped):
+                    break
+                continue
 
             if found_filename:
                 resolved_path = self._resolve_path(found_filename, base_dir)
@@ -306,6 +344,7 @@ class FlexibleHeadingPathParser(CodeBlockParser):
                 logger.debug(
                     f"No valid heading found for code block at pos {code_start_pos}"
                 )
+
         return blocks
 
     def _clean_filename(self, raw: str) -> str:
@@ -315,7 +354,9 @@ class FlexibleHeadingPathParser(CodeBlockParser):
         cleaned = re.sub(r"[*_`]+$", "", cleaned)
         cleaned = cleaned.strip()
         ext_pattern_str = "|".join(self.FILE_EXTENSIONS)
-        if not re.search(ext_pattern_str, cleaned, re.IGNORECASE):
+        if not re.search(
+            rf"(?:{ext_pattern_str})(?![A-Za-z0-9_-])", cleaned, re.IGNORECASE
+        ):
             return ""
         return cleaned
 
@@ -355,10 +396,14 @@ class ExtractorEngine:
         self,
         base_dir: Optional[str] = None,
         languages: Optional[list[str]] = None,
+        exclude_languages: Optional[list[str]] = None,
         dry_run: bool = False,
     ):
         self.base_dir = base_dir
         self.languages = [lang.lower() for lang in languages] if languages else None
+        self.exclude_languages = (
+            [lang.lower() for lang in exclude_languages] if exclude_languages else None
+        )
         self.dry_run = dry_run
         self.parsers: list[CodeBlockParser] = []
         self.created_files: list[str] = []
@@ -386,6 +431,10 @@ class ExtractorEngine:
                 unique_blocks.append(block)
         if self.languages:
             unique_blocks = [b for b in unique_blocks if b.language in self.languages]
+        if self.exclude_languages:
+            unique_blocks = [
+                b for b in unique_blocks if b.language not in self.exclude_languages
+            ]
         return unique_blocks
 
     def extract(self, text: str) -> list[str]:
@@ -413,9 +462,17 @@ class ExtractorEngine:
 
 
 def create_default_engine(
-    base_dir: Optional[str] = None, dry_run: bool = False
+    base_dir: Optional[str] = None,
+    dry_run: bool = False,
+    languages: Optional[list[str]] = None,
+    exclude_languages: Optional[list[str]] = None,
 ) -> ExtractorEngine:
-    engine = ExtractorEngine(base_dir=base_dir, dry_run=dry_run)
+    engine = ExtractorEngine(
+        base_dir=base_dir,
+        languages=languages,
+        exclude_languages=exclude_languages,
+        dry_run=dry_run,
+    )
     engine.register_parser(FlexibleHeadingPathParser())
     engine.register_parser(HybridPathParser())
     engine.register_parser(CommentPathParser())
@@ -452,11 +509,25 @@ def main():
         help="Filter by specific languages (e.g., python javascript css)",
     )
     parser.add_argument(
+        "--exclude-languages",
+        "-L",
+        nargs="+",
+        default=None,
+        help="Exclude specific languages (e.g., markdown html)",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable DEBUG logging to trace parser path extraction",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Show what files would be created without actually writing them",
     )
     args = parser.parse_args()
+    if args.debug:
+        logging.getLogger().setLevel(logging.DEBUG)
     base_dir = args.output_dir or args.base_dir
     if args.input_file:
         with open(args.input_file, "r", encoding="utf-8") as f:
@@ -467,9 +538,12 @@ def main():
                 "Paste your LLM response (press Ctrl+D on Unix/Mac or Ctrl+Z on Windows when done):"
             )
         text = sys.stdin.read()
-    engine = create_default_engine(base_dir=base_dir, dry_run=args.dry_run)
-    if args.languages:
-        engine.languages = [lang.lower() for lang in args.languages]
+    engine = create_default_engine(
+        base_dir=base_dir,
+        dry_run=args.dry_run,
+        languages=args.languages,
+        exclude_languages=args.exclude_languages,
+    )
     created_files = engine.extract(text)
     prefix = "[DRY RUN] " if args.dry_run else ""
     print(f"\n{'=' * 60}")
