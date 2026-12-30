@@ -216,6 +216,8 @@ def collect_file_contents(
                 ".rst",
                 ".json",
                 ".csv",
+                ".js",  # Added
+                ".ts",  # Added
             }:
                 try:
                     with open(file_path, encoding="utf-8") as f:
