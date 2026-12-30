@@ -35,6 +35,11 @@
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datasketch"
     },
     {
+        "name": "deepagents",
+        "version": "0.7.58",
+        "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/deepagents/libs/deepagents"
+    },
+    {
         "name": "faster-whisper",
         "version": "1.2.1",
         "editable_project_location": "/Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/faster-whisper"

@@ -7,6 +7,7 @@ codependpy                         0.1.1              /Users/jethroestrada/Deskt
 Crawl4AI                           0.9.6              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/crawl4ai
 datamapplot                        0.8.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datamapplot
 datasketch                         2.0.0              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/datasketch
+deepagents                         0.7.58             /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/deepagents/libs/deepagents
 faster-whisper                     1.2.1              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/faster-whisper
 gliformer                          0.1.4              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/GLiFormer
 googletrans                        4.0.2              /Users/jethroestrada/Desktop/External_Projects/AI/repo-libs/googletrans
