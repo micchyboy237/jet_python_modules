@@ -88,7 +88,6 @@ agent = create_deep_agent(
 async def run_streaming_agent():
     print("--- Starting Agent Stream ---")
 
-    # Use astream_events to get fine-grained control over the stream
     async for event in agent.astream_events(
         {"input": "What are the latest developments in quantum computing?"},
         version="v2",
@@ -98,9 +97,13 @@ async def run_streaming_agent():
 
         # Log model output chunks
         if kind == "on_chat_model_stream":
-            chunk_content = event["data"]["chunk"].content
+            chunk = event["data"]["chunk"]
+            if hasattr(chunk, "reasoning_content") and chunk.reasoning_content:
+                thinking_chunk_content = chunk.reasoning_content
+                print(f"\033[36m{thinking_chunk_content}\033[0m", end="", flush=True)
+            chunk_content = chunk.content
             if chunk_content:
-                print(chunk_content, end="", flush=True)
+                print(f"\033[32m{chunk_content}\033[0m", end="", flush=True)
 
         # Log tool calls as they happen
         elif kind == "on_chat_model_end":
@@ -110,9 +113,24 @@ async def run_streaming_agent():
 
         # Log tool results
         elif kind == "on_tool_end":
-            print(
-                f"\n[Tool Result: {event['name']}]\n{event['data']['output'][:200]}..."
-            )
+            # FIX: Access the .content attribute of the ToolMessage object
+            tool_output = event["data"]["output"]
+
+            # Ensure we have content to print
+            content_str = ""
+            if isinstance(tool_output.content, str):
+                content_str = tool_output.content
+            elif isinstance(tool_output.content, list):
+                # Handle cases where content might be a list of blocks
+                content_str = " ".join(
+                    block.get("text", str(block))
+                    for block in tool_output.content
+                    if isinstance(block, dict)
+                )
+            else:
+                content_str = str(tool_output.content)
+
+            print(f"\n[Tool Result: {event['name']}]\n{content_str[:200]}...")
 
     print("\n--- Stream Complete ---")
 
