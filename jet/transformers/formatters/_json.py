@@ -5,7 +5,7 @@ from jet.transformers.object import make_serializable
 
 def format_json(value, indent: int | None = 2):
     serialized = make_serializable(value)
-    return json.dumps(serialized, indent=indent)
+    return json.dumps(serialized, indent=indent, ensure_ascii=False)
 
 
 # Example Usage
